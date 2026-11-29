@@ -43,42 +43,71 @@ class ProfileStore(context: Context) {
     }
 }
 
-/** Favourites are stored on the device, per profile, so they work on every portal. */
+/** Favourite channels are stored on the device, per profile, so they work on every portal. */
 class FavoritesStore(context: Context) {
     private val prefs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
     private var profileId: String = ""
 
     private val _channels = MutableStateFlow<List<Channel>>(emptyList())
     val channels: StateFlow<List<Channel>> = _channels
-    private val _vod = MutableStateFlow<List<VodItem>>(emptyList())
-    val vod: StateFlow<List<VodItem>> = _vod
 
     fun switchProfile(id: String) {
         profileId = id
-        _channels.value = readList("ch_$id") { Channel.fromJson(it) }
-        _vod.value = readList("vod_$id") { VodItem.fromJson(it) }
+        _channels.value = readList(prefs, "ch_$id") { Channel.fromJson(it) }
     }
 
-    private fun <T> readList(key: String, f: (JSONObject) -> T): List<T> = runCatching {
-        val a = JSONArray(prefs.getString(key, "[]"))
-        (0 until a.length()).map { f(a.getJSONObject(it)) }
-    }.getOrDefault(emptyList())
-
     fun isFavorite(c: Channel) = _channels.value.any { it.id == c.id }
-    fun isFavorite(v: VodItem) = _vod.value.any { it.id == v.id && it.kind == v.kind }
 
     fun toggle(c: Channel) {
         val list = if (isFavorite(c)) _channels.value.filterNot { it.id == c.id } else _channels.value + c
         _channels.value = list
         prefs.edit().putString("ch_$profileId", JSONArray(list.map { it.toJson() }).toString()).apply()
     }
+}
 
-    fun toggle(v: VodItem) {
-        val list = if (isFavorite(v)) _vod.value.filterNot { it.id == v.id && it.kind == v.kind } else _vod.value + v
-        _vod.value = list
-        prefs.edit().putString("vod_$profileId", JSONArray(list.map { it.toJson() }).toString()).apply()
+/**
+ * Films and series saved to watch later, newest first, per profile. Before 1.5.5 these were
+ * "favourite" films and series; those move here the first time a profile opens.
+ */
+class WatchlistStore(context: Context) {
+    private val prefs = context.getSharedPreferences("watchlist", Context.MODE_PRIVATE)
+    private val oldFavs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
+    private var profileId: String = ""
+
+    private val _items = MutableStateFlow<List<VodItem>>(emptyList())
+    val items: StateFlow<List<VodItem>> = _items
+
+    fun switchProfile(id: String) {
+        profileId = id
+        val key = "wl_$id"
+        _items.value = if (prefs.contains(key)) {
+            readList(prefs, key) { VodItem.fromJson(it) }
+        } else {
+            readList(oldFavs, "vod_$id") { VodItem.fromJson(it) }.reversed().also { save(it) }
+        }
+    }
+
+    fun contains(v: VodItem) = _items.value.any { it.id == v.id && it.kind == v.kind }
+
+    /** Adds [v] to the top of the watchlist, or takes it off. Returns true when it was added. */
+    fun toggle(v: VodItem): Boolean {
+        val had = contains(v)
+        save(if (had) _items.value.filterNot { it.id == v.id && it.kind == v.kind } else listOf(v) + _items.value)
+        return !had
+    }
+
+    fun remove(v: VodItem) { if (contains(v)) toggle(v) }
+
+    private fun save(list: List<VodItem>) {
+        _items.value = list
+        if (profileId.isNotEmpty()) prefs.edit().putString("wl_$profileId", JSONArray(list.map { it.toJson() }).toString()).apply()
     }
 }
+
+private fun <T> readList(prefs: android.content.SharedPreferences, key: String, f: (JSONObject) -> T): List<T> = runCatching {
+    val a = JSONArray(prefs.getString(key, "[]"))
+    (0 until a.length()).map { f(a.getJSONObject(it)) }
+}.getOrDefault(emptyList())
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

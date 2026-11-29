@@ -8,6 +8,8 @@ object AppGraph {
         private set
     lateinit var favorites: FavoritesStore
         private set
+    lateinit var watchlist: WatchlistStore
+        private set
     lateinit var settings: SettingsStore
         private set
     lateinit var watch: WatchStore
@@ -34,6 +36,7 @@ object AppGraph {
         appContext = app
         profiles = ProfileStore(app)
         favorites = FavoritesStore(app)
+        watchlist = WatchlistStore(app)
         settings = SettingsStore(app)
         watch = WatchStore(app)
         recent = RecentChannelsStore(app)

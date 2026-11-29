@@ -44,6 +44,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -204,7 +205,8 @@ fun PosterCard(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    favorite: Boolean = false,
+    /** On the watchlist: a small bookmark in the corner. */
+    onWatchlist: Boolean = false,
     onFocus: (() -> Unit)? = null,
     /** How far through it the user is, drawn as a bar under the poster. */
     progress: Float? = null,
@@ -222,9 +224,9 @@ fun PosterCard(
                 if (poster.isNotBlank()) {
                     AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
-                if (favorite) {
+                if (onWatchlist) {
                     Box(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) {
-                        FavMark(true, 16.dp)
+                        Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Palette.teal)
                     }
                 }
                 if (progress != null) {

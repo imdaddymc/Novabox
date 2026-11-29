@@ -31,7 +31,7 @@ the red, green, yellow or blue buttons.
 - **Picture** settings: always play the best quality, match the TV's frame rate to the film, HDR output, and an optional light sharpen filter
 - Films and series by category, with posters, details, seasons and episodes. Shows a portal files under Movies are moved to the Series tab
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
-- Favourites (♥) for channels, films and series, saved on the device for each profile
+- Favourites (♥) for channels, and a **Watchlist** for films and series to watch later, saved on the device for each profile
 - Search across channels, films and series
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.
@@ -81,7 +81,8 @@ the red, green, yellow or blue buttons.
 | ![Icon tabs](docs/screenshots/31-icon-tabs.png) Icon tabs: the one you are on shows its name | ![Player](docs/screenshots/32-player-icons.png) Player buttons as icons |
 | ![Continue an episode](docs/screenshots/33-continue-episode.png) Continue watching picks up the episode | ![Episode lengths](docs/screenshots/34-episode-lengths.png) Episode lengths on the buttons |
 | ![Scrubbing](docs/screenshots/35-scrub-bar.png) Scrub along the progress bar; exit sits on the far right | ![Skip intro](docs/screenshots/36-skip-intro.png) Skip intro, learned from the show's sound |
-| ![Live preview](docs/screenshots/37-live-preview-recent.png) Live preview, narrow categories and Remove from Recent | |
+| ![Live preview](docs/screenshots/37-live-preview-recent.png) Live preview, narrow categories and Remove from Recent | ![Add to watchlist](docs/screenshots/45-add-to-watchlist.png) Add to watchlist on a film's page |
+| ![Watchlist](docs/screenshots/43-watchlist-grid.png) The Watchlist at the top of Movies and Series | ![Bookmarks](docs/screenshots/46-bookmarks-in-grid.png) A bookmark marks watchlist titles |
 
 ## Using Surfshark with NovaBox
 
@@ -102,7 +103,8 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 | Where | How |
 |---|---|
 | Top tab bar | Icons for Live TV · Free TV · Movies · Series · Favourites · Search · (Debrid) · Settings. The tab you move onto opens up to show its name. Move with ◀ ▶, then ▼ into the page |
-| Add a favourite | The **Favourite** button on a channel's panel (▶ from the list), a film's or series' page, or in the player menu. A ♥ marks favourites in the lists |
+| Add a favourite | The **Favourite** button on a channel's panel (▶ from the list) or in the player menu. A ♥ marks favourites in the lists |
+| Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories, or on the Favourites tab. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off |
 | Search | Choose the **Search** tab, press OK on the search box and type with the on-screen keyboard |
 | Back | Inside a page, jumps back to the tab bar. On the tab bar, exits the app |
 | Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio, Subtitles, Favourite) · Back closes the menu or the player |
@@ -165,7 +167,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ## Project layout
 
 - `data/StalkerClient.kt`: portal protocol (handshake, profile, channels, EPG, VOD, series, stream links, keep-alive)
-- `data/Stores.kt`: profiles, favourites and settings
+- `data/Stores.kt`: profiles, favourites, watchlist and settings
 - `data/FreeTv.kt`: Free TV country lists
 - `data/Updater.kt`: in-app updates from `release/version.json`
 - `data/Logos.kt`: channel logos by name from `release/logos.tsv.gz` (rebuild it with `tools/build_logos.py`)

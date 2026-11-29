@@ -116,6 +116,7 @@ class AppViewModel : ViewModel() {
         AppGraph.profiles.activeId = p.id
         activeProfile = p
         AppGraph.favorites.switchProfile(p.id)
+        AppGraph.watchlist.switchProfile(p.id)
         AppGraph.watch.switchProfile(p.id)
         AppGraph.recent.switchProfile(p.id)
         backStack.clear()
@@ -251,7 +252,10 @@ class AppViewModel : ViewModel() {
 
     private fun selectDefaultCategory(kind: VodKind) {
         val cats = categories[kind].orEmpty()
-        if (selectedCategory[kind] == null || cats.none { it.id == selectedCategory[kind] }) {
+        val sel = selectedCategory[kind]
+        // Continue watching and Watchlist ("__…") aren't portal categories: keep them selected.
+        if (sel?.startsWith("__") == true) return
+        if (sel == null || cats.none { it.id == sel }) {
             selectedCategory[kind] = cats.firstOrNull { it.id == "*" }?.id ?: cats.firstOrNull()?.id ?: "*"
         }
     }

@@ -59,9 +59,9 @@ import com.novabox.tv.data.VodKind
 @Composable
 fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     val channels by AppGraph.favorites.channels.collectAsState()
-    val vod by AppGraph.favorites.vod.collectAsState()
+    val vod by AppGraph.watchlist.items.collectAsState()
     if (channels.isEmpty() && vod.isEmpty()) {
-        CenterMessage("No favourites yet. Use the ♡ button next to any channel, film or series to add it here.")
+        CenterMessage("Nothing here yet. Use the ♡ button on a channel, or Add to watchlist on a film or series.")
         return
     }
     ResultSections(
@@ -70,6 +70,8 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         movies = vod.filter { it.kind == VodKind.MOVIE },
         series = vod.filter { it.kind == VodKind.SERIES },
         channelTitle = "FAVOURITE CHANNELS",
+        movieTitle = "FILMS ON YOUR WATCHLIST",
+        seriesTitle = "SERIES ON YOUR WATCHLIST",
     )
 }
 
@@ -81,6 +83,8 @@ private fun ResultSections(
     movies: List<VodItem>,
     series: List<VodItem>,
     channelTitle: String = "CHANNELS",
+    movieTitle: String = "MOVIES",
+    seriesTitle: String = "SERIES",
     header: (@Composable () -> Unit)? = null,
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -95,8 +99,8 @@ private fun ResultSections(
                 }
             }
         }
-        if (movies.isNotEmpty()) item { PosterRow("MOVIES · ${movies.size}", movies, vm) }
-        if (series.isNotEmpty()) item { PosterRow("SERIES · ${series.size}", series, vm) }
+        if (movies.isNotEmpty()) item { PosterRow("$movieTitle · ${movies.size}", movies, vm) }
+        if (series.isNotEmpty()) item { PosterRow("$seriesTitle · ${series.size}", series, vm) }
     }
 }
 

@@ -74,7 +74,11 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
     val tabFocus = remember { HomeTab.entries.associateWith { FocusRequester() } }
 
     LaunchedEffect(Unit) {
-        val gridWillRestore = vm.restoreFocus && (vm.tab == HomeTab.MOVIES || vm.tab == HomeTab.SERIES)
+        val gridWillRestore = vm.restoreFocus && when (vm.tab) {
+            HomeTab.MOVIES -> gridCanRestore(vm, VodKind.MOVIE)
+            HomeTab.SERIES -> gridCanRestore(vm, VodKind.SERIES)
+            else -> false
+        }
         if (!gridWillRestore) {
             vm.restoreFocus = false
             runCatching { tabFocus.getValue(vm.tab).requestFocus() }

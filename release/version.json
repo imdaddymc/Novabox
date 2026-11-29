@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.5.3",
-  "notes": "A new Lodestar splash screen at launch: the gold compass star inside a compass dial, with a gold arc sweeping round while the app starts.",
+  "versionCode": 20,
+  "versionName": "1.5.4",
+  "notes": "Smaller film and episode player buttons, so they cover less of the picture. The focused button still grows and turns white so it's easy to spot.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

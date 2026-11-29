@@ -164,19 +164,19 @@ private val RestartIcon = materialIcon(name = "Restart") {
 @Composable
 private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, icon: @Composable () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp)) {
         FocusSurface(
             onClick = onClick,
-            modifier = modifier.size(if (primary) 64.dp else 56.dp).onFocusChanged { focused = it.isFocused },
+            modifier = modifier.size(if (primary) 46.dp else 40.dp).onFocusChanged { focused = it.isFocused },
             shape = androidx.compose.foundation.shape.CircleShape,
             container = if (primary) Palette.accent else Palette.card,
-            focusedScale = 1.1f,
+            focusedScale = 1.15f,
         ) { _ ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { icon() }
         }
         Text(
-            label, fontSize = 12.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 14.sp,
-            color = Color.White, modifier = Modifier.padding(top = 6.dp).height(30.dp).alpha(if (focused) 1f else 0f),
+            label, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp,
+            color = Color.White, modifier = Modifier.padding(top = 5.dp).height(26.dp).alpha(if (focused) 1f else 0f),
         )
     }
 }
@@ -185,8 +185,8 @@ private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modif
 @Composable
 private fun SkipIcon(back: Boolean, seconds: Int) {
     Box(contentAlignment = Alignment.Center) {
-        Icon(RestartIcon, null, Modifier.size(34.dp).graphicsLayer { if (!back) scaleX = -1f })
-        Text("$seconds", fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
+        Icon(RestartIcon, null, Modifier.size(25.dp).graphicsLayer { if (!back) scaleX = -1f })
+        Text("$seconds", fontSize = 7.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -752,16 +752,16 @@ class PlayerActivity : ComponentActivity() {
                 // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
                 PlayerIconButton("Back 10 seconds", onBack10) { SkipIcon(back = true, seconds = 10) }
                 PlayerIconButton(if (playing) "Pause" else "Play", onToggle, Modifier.focusRequester(first), primary = true) {
-                    Icon(if (playing) PauseIcon else Icons.Filled.PlayArrow, null, Modifier.size(30.dp))
+                    Icon(if (playing) PauseIcon else Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
                 }
                 PlayerIconButton("Forward 30 seconds", onFwd30) { SkipIcon(back = false, seconds = 30) }
-                if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(28.dp)) }
-                if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(26.dp)) }
-                PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(26.dp)) }
-                PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(26.dp)) }
+                if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(20.dp)) }
+                if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
+                PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
+                PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
                 // Exit sits on its own at the far right, away from the playback buttons.
                 Spacer(Modifier.weight(1f))
-                PlayerIconButton("Exit player", onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(26.dp)) }
+                PlayerIconButton("Exit player", onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(19.dp)) }
             }
         }
     }

@@ -396,7 +396,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                 }
                 item {
                     // Scrolls sideways when Resume + Start over + watchlist + favourite + Back don't fit.
-                    Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-8).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-14).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp)) {
                         if (item.kind == VodKind.MOVIE) {
                             if (film?.inProgress == true) {
                                 NovaButton("Resume · ${timeLeft(film)}", { onPlay(filmRequest(item)) }, Modifier.focusRequester(playFocus), icon = Icons.Filled.PlayArrow, primary = true)
@@ -440,7 +440,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                     if (vm.seasons.size > 1) item {
                         Column {
                             SectionTitle("SEASONS")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                                 itemsIndexed(vm.seasons) { i, s ->
                                     FocusSurface(onClick = { seasonIdx = i }, onFocus = { seasonIdx = i }, selected = i == seasonIdx, shape = RoundedCornerShape(50)) { _ ->
                                         Text(s.name, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 15.sp)
@@ -458,7 +458,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 val epState = remember(item.id, season.id) {
                                     androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = episodeStartIndex(season.episodes) { ep -> watch[WatchEntry.episodeKey(item, season, ep)] })
                                 }
-                                LazyRow(state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
+                                LazyRow(state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
                                     items(season.episodes) { ep ->
                                         val w = watch[WatchEntry.episodeKey(item, season, ep)]
                                         FocusSurface(

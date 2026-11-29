@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.5.7",
-  "notes": "The Free TV tab has moved along the tab bar to sit right after Favourites.",
+  "versionCode": 24,
+  "versionName": "1.5.8",
+  "notes": "In the live player menu, the Favourite button is now just a heart: filled red for a favourite, outlined when not. Buttons in sideways-scrolling rows (player menu, film and series pages, episodes, seasons) no longer get their edges cut off when highlighted.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

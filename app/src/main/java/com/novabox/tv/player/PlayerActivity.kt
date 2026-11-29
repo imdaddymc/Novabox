@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.filled.PlayArrow
@@ -1079,14 +1080,16 @@ class PlayerActivity : ComponentActivity() {
             }
             if (menu) {
                 Spacer(Modifier.height(18.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = RowGap) {
+                // The padding inside the scroll leaves room for the focused button to grow without being clipped.
+                Row(Modifier.offset(x = (-12).dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = RowGap) {
                     // Channel up/down and leaving are the remote's own ▲ ▼ and Back, so they aren't repeated here.
                     NovaButton("Channel list", onList, Modifier.focusRequester(first), icon = Icons.AutoMirrored.Filled.List)
                     if (lastChannel != null) NovaButton("Back to ${lastChannel.name.let { if (it.length > 14) it.take(13).trimEnd() + "…" else it }}", onLast, icon = RestartIcon)
                     // Always offered, so it's easy to find; the count shows when there's a choice of languages.
                     NovaButton(if (audioChoices > 1) "Audio ($audioChoices)" else "Audio", { onTracks(C.TRACK_TYPE_AUDIO) }, icon = AudioIcon)
                     if (subtitleChoices > 0) NovaButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }, icon = SubtitlesIcon)
-                    if (canFavourite) NovaButton(if (isFav) "Unfavourite" else "Favourite", onFav, icon = Icons.Filled.Favorite, tint = if (isFav) Palette.heart else null)
+                    // Just a heart: filled red when it's a favourite, outlined when not.
+                    if (canFavourite) NovaButton("", onFav, icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null)
                 }
             } else {
                 Spacer(Modifier.height(10.dp))

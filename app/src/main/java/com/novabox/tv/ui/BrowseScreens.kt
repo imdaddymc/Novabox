@@ -92,7 +92,7 @@ private fun ResultSections(
         if (channels.isNotEmpty()) item {
             Column {
                 SectionTitle("$channelTitle · ${channels.size}")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
                     itemsIndexed(channels, key = { _, c -> c.id }) { i, c ->
                         ChannelTile(c) { onPlay(PlayRequest.Live(channels, i)) }
                     }
@@ -119,7 +119,7 @@ private fun ChannelTile(c: Channel, onClick: () -> Unit) {
 private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel) {
     Column {
         SectionTitle(title)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(6.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
             items(items, key = { "${it.kind}-${it.id}" }) { v ->
                 PosterCard(v.name, v.poster, v.year, onClick = { vm.openDetails(v) }, modifier = Modifier.width(160.dp))
             }

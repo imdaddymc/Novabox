@@ -429,7 +429,7 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
                     }
                     is EditRow.Choice -> Column {
                         Text(row.label, fontSize = 15.sp, color = Palette.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                             items(row.options) { (value, label) ->
                                 FocusSurface(onClick = { p = row.set(p, value) }, selected = row.get(p) == value, shape = RoundedCornerShape(50)) { _ ->
                                     Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), fontSize = 14.sp)

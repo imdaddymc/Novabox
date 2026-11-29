@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0E18">
+<title>Lodestar</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="topbar" hidden>
+  <a class="brand" href="#/live" aria-label="Lodestar home">
+    <img src="icon.svg" alt="" width="40" height="40">
+    <span class="wordmark">Lode<b>star</b></span>
+  </a>
+  <nav id="tabs" aria-label="Sections"></nav>
+  <div class="top-right">
+    <div id="cast-slot" class="cast-slot" title="Cast to a Chromecast or Google TV"></div>
+    <span id="clock" class="clock"></span>
+  </div>
+</header>
+<main id="view"></main>
+
+<section id="player" class="player" hidden aria-label="Player">
+  <video id="video" playsinline></video>
+  <div class="cast-art" id="cast-art" hidden>
+    <div class="cast-art-inner">
+      <img id="cast-art-img" alt="">
+      <div><div class="muted small">Casting to</div><div id="cast-device" class="cast-device"></div></div>
+    </div>
+  </div>
+  <div class="p-spinner" id="p-spinner"><span></span></div>
+  <div class="p-top">
+    <button class="icon-btn" data-act="close" aria-label="Close player"></button>
+    <div class="p-titles"><div id="p-title" class="p-title"></div><div id="p-sub" class="p-sub"></div></div>
+    <span id="p-res" class="chip p-res" hidden></span>
+  </div>
+  <aside id="p-channels" class="p-channels" hidden></aside>
+  <div class="p-bottom">
+    <div class="p-scrub" id="p-scrub">
+      <span id="p-cur">0:00</span>
+      <input type="range" id="p-seek" min="0" max="1000" value="0" step="1" aria-label="Position">
+      <span id="p-dur">0:00</span>
+    </div>
+    <div class="p-buttons" id="p-buttons"></div>
+  </div>
+  <div class="p-menu" id="p-menu" hidden></div>
+  <div class="p-dialog" id="p-dialog" hidden></div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/hls.min.js"></script>
+<script src="vendor/mpegts.js"></script>
+<script src="app.js"></script>
+<script>
+  window.__onGCastApiAvailable = function (ok) { if (ok && window.Cast) window.Cast.init(); };
+</script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Free hosting for Lodestar Web on Render (https://render.com). See web/README.md.
+services:
+  - type: web
+    name: lodestar
+    runtime: docker
+    plan: free
+    rootDir: web
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/status
+    envVars:
+      - key: LODESTAR_PASSWORD
+        sync: false
+      - key: LODESTAR_SECRET
+        generateValue: true

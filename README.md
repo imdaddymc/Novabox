@@ -59,6 +59,12 @@ the red, green, yellow or blue buttons.
 - Stream resolution (720p, 1080p, 4K…) shown briefly in the top-right corner when a new stream starts
 - Media3/ExoPlayer playback (HLS, MPEG-TS, MP4), with the portal's MAG headers sent to stream servers
 
+## Lodestar Web (browser + Chromecast)
+
+The [`web/`](web/) folder has a web version of Lodestar: live TV, guide, movies, series, favourites and search in
+any browser, with casting to a Chromecast or Google TV. Run it on your PC or host it free on Render; see
+[web/README.md](web/README.md).
+
 ## Screenshots
 
 | | |

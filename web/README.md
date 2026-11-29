@@ -1,0 +1,85 @@
+# Lodestar Web
+
+Lodestar in a web browser, with Chromecast. It logs in to the same Stalker / Ministra portals as the
+Android TV app (portal URL + MAC address) and has the same look and the main features:
+
+- **Live TV**: groups, channel filter, now/next with progress, a silent live preview, Recent and Favourites
+- **TV guide**: channels against time, follows the clock, click a show to watch the channel
+- **Movies and Series**: categories, posters, details, seasons and episodes, Continue watching with resume,
+  watched ticks, Up next with a 10-second countdown. Shows that a portal files under Movies move to Series
+- **Favourites**, **Search** (channels, films, series), **Settings** (profiles with all the MAG STB fields, account info)
+- **Player**: hls.js for HLS, mpegts.js for live .ts, the browser for MP4. Audio and subtitle pickers, scrub bar,
+  ▲ ▼ channel zapping, channel list, retries then "Try again"
+- **Chromecast / Google TV**: the Cast button in the top bar. Start casting before or during playback; the
+  player becomes a remote (play/pause, seek, change channel). Uses Google's standard Cast receiver
+- Works with a mouse, touch, a keyboard (arrows, Enter, Esc) or a **game controller** (D-pad, A, B), so it
+  never needs colour buttons
+
+Profiles, favourites and watch progress are kept in the browser (per profile). The server stores nothing.
+
+## Why there's a small server
+
+A browser can't talk to an IPTV portal by itself: the portal wants MAG box headers and a MAC cookie, sends no
+CORS headers, and most streams are plain `http`. So `server.js` (Node.js, no packages to install) serves the
+app, makes the portal calls for it and relays the streams. For the Chromecast it also repackages live `.ts`
+channels and MKV files into HLS with **ffmpeg** (video copied, audio turned into AAC), because the standard
+Cast receiver only plays HLS and MP4.
+
+## Option 1: run it on your PC (free, no limits)
+
+1. Install **Node.js LTS** from https://nodejs.org
+2. Install **ffmpeg** (Windows: `winget install ffmpeg`), so live channels can be cast
+3. Double-click `start.bat` (Windows) or run `./start.sh`. It opens http://localhost:8080
+4. Add your portal URL and MAC, then press the Cast icon in the top bar
+
+Other devices on your Wi-Fi can open the "On your network" address the window prints. Casting needs Chrome or
+Edge, and Chrome only allows it on `https` or `localhost` pages, so cast from the PC itself (or use option 2).
+The Chromecast fetches streams from the PC, so keep it on while casting.
+
+## Option 2: free hosting on Render
+
+1. Sign up at https://render.com (free, no card needed for the free plan)
+2. New → **Blueprint** → connect this GitHub repository. Render reads `render.yaml` and builds `web/`
+3. When it asks for `LODESTAR_PASSWORD`, choose a password. **Don't leave it empty**: without it, anyone
+   who finds the address can use your portal through it
+4. Open the `https://….onrender.com` address it gives you, enter the password, add your profile
+
+Being `https`, it can cast from any device, phones included. Things to know about the free plan:
+
+- It **sleeps after 15 minutes** without visits; the first visit after that takes about a minute
+- Every stream passes through it, and the free plan's monthly bandwidth is limited (check Render's pricing
+  page; 100 GB is roughly 20 to 30 hours of HD). Settings → *How the Chromecast gets the stream* → *Straight from the provider* lets the TV fetch MP4
+  films and HLS channels directly, which uses no Render bandwidth, but some portals refuse it
+- Some providers block cloud (datacenter) addresses, and many allow one stream per MAC at a time. If the
+  portal works on the TV but not here, run it on your PC instead
+
+## Settings that matter for casting
+
+- **Address the Chromecast uses to reach this server**: worked out for you (your PC's network address when you
+  open `localhost`, else the page's own address). Change it only if the TV can't reach that address
+- **Live preview**: turn it off if your provider allows only one stream at a time
+
+## Trying it without a portal
+
+```
+node tools/demo-portal.js     # a fake portal with test channels, films and a show (needs ffmpeg)
+node server.js                # then add a profile with portal http://localhost:8099/c/ and any MAC
+```
+
+## Environment variables
+
+| Name | What it does |
+|---|---|
+| `PORT` | Port to listen on (default 8080) |
+| `LODESTAR_PASSWORD` | Asks for this password before anything works |
+| `LODESTAR_SECRET` | Signs the login cookie (Render generates one) |
+| `FFMPEG` | Path to ffmpeg if it isn't on the PATH |
+
+## Screenshots (demo portal)
+
+| | |
+|---|---|
+| ![Live TV](docs/02-live.png) Live TV with live preview | ![Guide](docs/03-guide.png) TV guide |
+| ![Movies](docs/04-movies.png) Movies | ![Details](docs/05-details.png) Film details |
+| ![Series](docs/08-series-details.png) Seasons and episodes | ![Casting](docs/17-casting.png) Casting: the player becomes a remote |
+| ![Phone live](docs/12-phone-live.png) On a phone | ![Phone movies](docs/13-phone-movies.png) Movies on a phone |

@@ -44,4 +44,18 @@ class WatchlistTest {
         val again = WatchlistStore(ctx); again.switchProfile("m")
         assertEquals(listOf("1"), again.items.value.map { it.id })
     }
+
+    @Test fun favouritesAndWatchlistAreIndependent() {
+        val w = WatchlistStore(ctx); w.switchProfile("ind")
+        val f = FavoritesStore(ctx); f.switchProfile("ind")
+        val film = item("7")
+        assertTrue(w.toggle(film))
+        assertFalse(f.isFavorite(film))
+        assertTrue(f.toggle(film))
+        assertTrue(w.contains(film) && f.isFavorite(film))
+        w.toggle(film)
+        assertTrue(f.isFavorite(film))
+        val again = FavoritesStore(ctx); again.switchProfile("ind")
+        assertTrue(again.isFavorite(film))
+    }
 }

@@ -125,6 +125,7 @@ class AppViewModel : ViewModel() {
         selectedGenre = null; selectedCategory.clear()
         connectJob?.cancel()
         keepAliveJob?.cancel()
+        episodeJob?.cancel(); com.novabox.tv.data.Notices.clear()
         searchJob?.cancel(); searching = false
         searchQuery = ""; searchChannels = emptyList(); searchMovies = emptyList(); searchSeries = emptyList()
         val c = StalkerClient(p)
@@ -168,6 +169,7 @@ class AppViewModel : ViewModel() {
                     backStack.add(Route.Home)
                 }
                 startKeepAlive()
+                startEpisodeChecks(c, p.id)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -183,6 +185,23 @@ class AppViewModel : ViewModel() {
             }
         }
     }
+
+    private var episodeJob: kotlinx.coroutines.Job? = null
+
+    /** Looks for new episodes of followed shows shortly after connecting, then every 3 hours. */
+    private fun startEpisodeChecks(c: com.novabox.tv.data.StalkerClient, profileId: String) {
+        episodeJob?.cancel()
+        episodeJob = viewModelScope.launch {
+            delay(20_000)
+            while (isActive) {
+                runCatching { com.novabox.tv.data.EpisodeTracker.checkAll(c, profileId) }
+                delay(3 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
+    /** Bumped when a corner card closes, so the screen underneath takes focus back. */
+    var refocus by mutableStateOf(0)
 
     private fun startKeepAlive() {
         keepAliveJob?.cancel()

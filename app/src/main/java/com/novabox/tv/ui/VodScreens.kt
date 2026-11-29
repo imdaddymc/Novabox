@@ -26,7 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +67,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val cats = vm.categories[kind].orEmpty()
     val cat = vm.selectedCategory[kind]
     val saved by AppGraph.watchlist.items.collectAsState()
+    val favs by AppGraph.favorites.vod.collectAsState()
     val watch by AppGraph.watch.entries.collectAsState()
     val resume = remember(watch, kind) { continueFor(watch.values, kind) }
     val watchlist = remember(saved, kind) { saved.filter { it.kind == kind } }
@@ -109,8 +114,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             if (cat == CONTINUE) ContinueGrid(resume, onPlay) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
-            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist)
-            else if (cat != null) VodGrid(vm, kind, cat, saved)
+            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs)
+            else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
     }
 }
@@ -127,7 +132,7 @@ private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.
 private val watchlistPlaces = mutableMapOf<VodKind, WatchlistPlace>()
 
 @Composable
-private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>) {
+private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>) {
     val place = watchlistPlaces.getOrPut(kind) { WatchlistPlace() }
     val restore = remember { FocusRequester() }
     LaunchedEffect(kind) {
@@ -172,6 +177,7 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>)
                         else -> listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
                     },
                     onClick = { place.lastOpened = index; vm.openDetails(item) },
+                    favorite = favs.any { it.id == item.id && it.kind == item.kind },
                     progress = film?.takeIf { it.inProgress }?.fraction,
                     modifier = if (index == place.lastOpened.coerceAtMost(items.lastIndex)) Modifier.focusRequester(restore) else Modifier,
                     onLongClick = { place.lastOpened = index; refocus = true; AppGraph.watchlist.remove(item); vm.showToast("Removed from your watchlist") },
@@ -292,7 +298,7 @@ private fun ContinueGrid(entries: List<WatchEntry>, onPlay: (PlayRequest) -> Uni
 }
 
 @Composable
-private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>) {
+private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>, favs: List<VodItem>) {
     val list = remember(kind, cat) { vm.list(kind, cat) }
     val state = list.gridState
     val restore = remember { FocusRequester() }
@@ -332,6 +338,7 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
                 subtitle = listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
                 onClick = { list.lastOpened = index; vm.openDetails(item) },
                 onWatchlist = saved.any { it.id == item.id && it.kind == item.kind },
+                favorite = favs.any { it.id == item.id && it.kind == item.kind },
                 modifier = if (index == list.lastOpened) Modifier.focusRequester(restore) else Modifier,
             )
         }
@@ -342,6 +349,8 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
 fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit) {
     val saved by AppGraph.watchlist.items.collectAsState()
     val onList = saved.any { it.id == item.id && it.kind == item.kind }
+    val favs by AppGraph.favorites.vod.collectAsState()
+    val isFav = favs.any { it.id == item.id && it.kind == item.kind }
     val watch by AppGraph.watch.entries.collectAsState()
     val film = if (item.kind == VodKind.MOVIE) watch[WatchEntry.filmKey(item)] else null
     val next = if (item.kind == VodKind.SERIES) remember(watch, vm.seasons) { nextEpisode(watch.values, item, vm.seasons) } else null
@@ -349,6 +358,9 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     val playFocus = remember { FocusRequester() }
     var seasonIdx by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+    // A corner card closed: back to the first button.
+    val refocusSeen = remember { vm.refocus }
+    LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) runCatching { playFocus.requestFocus() } }
 
     Box(Modifier.fillMaxSize()) {
         if (item.poster.isNotBlank()) {
@@ -383,7 +395,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                     }
                 }
                 item {
-                    // Scrolls sideways when Resume + Start over + watchlist + Back don't fit.
+                    // Scrolls sideways when Resume + Start over + watchlist + favourite + Back don't fit.
                     Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-8).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
                         if (item.kind == VodKind.MOVIE) {
                             if (film?.inProgress == true) {
@@ -396,7 +408,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                         if (next != null) {
                             NovaButton(next.second, { onPlay(next.first) }, Modifier.focusRequester(playFocus), icon = Icons.Filled.PlayArrow, primary = true)
                         }
-                        // A film you're partway through has four buttons; the watchlist button drops its words so they fit.
+                        // A film you're partway through has five buttons; watchlist and favourite drop their words so they fit.
                         val compact = item.kind == VodKind.MOVIE && film?.inProgress == true
                         NovaButton(
                             if (compact) "" else if (onList) "On watchlist" else "Add to watchlist",
@@ -406,6 +418,14 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             },
                             if (item.kind == VodKind.SERIES && next == null) Modifier.focusRequester(playFocus) else Modifier,
                             icon = if (onList) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd, tint = if (onList) Palette.teal else null,
+                        )
+                        NovaButton(
+                            if (compact) "" else if (isFav) "Favourite" else "Add to favourites",
+                            {
+                                val added = AppGraph.favorites.toggle(item)
+                                vm.showToast(if (added) "Added to favourites" else "Removed from favourites")
+                            },
+                            icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null,
                         )
                         NovaButton("Back", { vm.pop() })
                     }

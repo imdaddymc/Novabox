@@ -85,6 +85,10 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         }
     }
 
+    // A corner card closed: give focus back to the tab you're on.
+    val refocusSeen = remember { vm.refocus }
+    LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
+
     // Back from the content jumps to the tab bar; Back on the tab bar leaves the app.
     var lastBack by remember { mutableStateOf(0L) }
     BackHandler {

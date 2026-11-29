@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "1.5.5",
-  "notes": "New Watchlist for films and series: choose Add to watchlist on any film or series page, then find it at the top of the Movies and Series categories or on the Favourites tab. Films and series you'd marked as favourites have moved to your watchlist. Also fixes focus getting lost when coming back from a film's page.",
+  "versionCode": 22,
+  "versionName": "1.5.6",
+  "notes": "Favourites and Watchlist are separate again: film and series pages have both buttons, and your film and series favourites are back on the Favourites tab. A watchlist film you finish leaves the watchlist and offers to become a favourite. New: a card in the top right tells you when a show on your watchlist or favourites gets new episodes. Press Watch to go straight to it, or Dismiss; it hides by itself after 7 seconds.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

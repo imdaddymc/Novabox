@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     /** The splash always shows for a moment at launch; keys pressed meanwhile would move focus unseen underneath. */
     private var splashIntro by androidx.compose.runtime.mutableStateOf(true)
+    /** Corner cards wait while the player (or anything else) covers the app. */
+    private var resumed by androidx.compose.runtime.mutableStateOf(false)
+
+    override fun onResume() { super.onResume(); resumed = true }
+    override fun onPause() { resumed = false; super.onPause() }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         if (splashIntro) true else super.dispatchKeyEvent(event)
@@ -62,6 +67,7 @@ class MainActivity : ComponentActivity() {
             NovaTheme {
                 ScreenBackground {
                     AppRoot(vm, onPlay = ::play, onExit = ::finish)
+                    NoticeCard(vm, visible = resumed && !splashIntro, onPlay = ::play)
                     Toast(vm)
                     // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
                     LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }

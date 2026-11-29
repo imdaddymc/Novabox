@@ -207,6 +207,8 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     /** On the watchlist: a small bookmark in the corner. */
     onWatchlist: Boolean = false,
+    /** A favourite: a small heart in the corner. */
+    favorite: Boolean = false,
     onFocus: (() -> Unit)? = null,
     /** How far through it the user is, drawn as a bar under the poster. */
     progress: Float? = null,
@@ -224,9 +226,12 @@ fun PosterCard(
                 if (poster.isNotBlank()) {
                     AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
-                if (onWatchlist) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) {
-                        Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Palette.teal)
+                if (onWatchlist || favorite) {
+                    Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (favorite) Box(Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) { FavMark(true, 16.dp) }
+                        if (onWatchlist) Box(Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Palette.teal)
+                        }
                     }
                 }
                 if (progress != null) {

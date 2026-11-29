@@ -87,11 +87,17 @@ class WatchStore(context: Context) {
 
     fun get(key: String): WatchEntry? = _entries.value[key]
 
+    /** Called once when a film ("m:" key) first counts as watched. */
+    var onFilmFinished: ((WatchEntry) -> Unit)? = null
+
     /** Saves where playback is. Marks it watched once it is nearly over. */
     fun save(e: WatchEntry) {
         val done = e.watched || (e.durationMs > 0 && e.positionMs >= e.durationMs * WatchEntry.DONE_AT)
-        _entries.value = _entries.value + (e.key to e.copy(watched = done, updatedAt = System.currentTimeMillis()))
+        val wasDone = _entries.value[e.key]?.watched == true
+        val saved = e.copy(watched = done, updatedAt = System.currentTimeMillis())
+        _entries.value = _entries.value + (e.key to saved)
         persist()
+        if (done && !wasDone && e.key.startsWith("m:")) onFilmFinished?.invoke(saved)
     }
 
     fun setWatched(key: String, watched: Boolean) {

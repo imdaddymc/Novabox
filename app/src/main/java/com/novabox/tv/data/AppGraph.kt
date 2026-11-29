@@ -10,6 +10,8 @@ object AppGraph {
         private set
     lateinit var watchlist: WatchlistStore
         private set
+    lateinit var episodes: EpisodeTracker
+        private set
     lateinit var settings: SettingsStore
         private set
     lateinit var watch: WatchStore
@@ -39,6 +41,15 @@ object AppGraph {
         watchlist = WatchlistStore(app)
         settings = SettingsStore(app)
         watch = WatchStore(app)
+        episodes = EpisodeTracker(app)
+        // A watchlist film watched to the end leaves the watchlist; offer to keep it as a favourite.
+        watch.onFilmFinished = { e ->
+            val item = e.item
+            if (item != null && watchlist.contains(item)) {
+                watchlist.remove(item)
+                Notices.post(Notice.FilmFinished(item))
+            }
+        }
         recent = RecentChannelsStore(app)
         freeCheck = FreeTvCheck(app)
         // Real-Debrid progress is kept outside any profile, so it is there in Free-TV-only mode too.

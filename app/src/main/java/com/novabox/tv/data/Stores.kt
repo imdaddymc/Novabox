@@ -43,31 +43,47 @@ class ProfileStore(context: Context) {
     }
 }
 
-/** Favourite channels are stored on the device, per profile, so they work on every portal. */
+/**
+ * Favourite channels, films and series, stored on the device per profile so they work on every
+ * portal. Separate from the watchlist: a title can be in either or both.
+ */
 class FavoritesStore(context: Context) {
     private val prefs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
     private var profileId: String = ""
 
     private val _channels = MutableStateFlow<List<Channel>>(emptyList())
     val channels: StateFlow<List<Channel>> = _channels
+    private val _vod = MutableStateFlow<List<VodItem>>(emptyList())
+    val vod: StateFlow<List<VodItem>> = _vod
 
     fun switchProfile(id: String) {
         profileId = id
         _channels.value = readList(prefs, "ch_$id") { Channel.fromJson(it) }
+        _vod.value = readList(prefs, "vod_$id") { VodItem.fromJson(it) }
     }
 
     fun isFavorite(c: Channel) = _channels.value.any { it.id == c.id }
+    fun isFavorite(v: VodItem) = _vod.value.any { it.id == v.id && it.kind == v.kind }
 
     fun toggle(c: Channel) {
         val list = if (isFavorite(c)) _channels.value.filterNot { it.id == c.id } else _channels.value + c
         _channels.value = list
         prefs.edit().putString("ch_$profileId", JSONArray(list.map { it.toJson() }).toString()).apply()
     }
+
+    /** Returns true when [v] was added. */
+    fun toggle(v: VodItem): Boolean {
+        val had = isFavorite(v)
+        val list = if (had) _vod.value.filterNot { it.id == v.id && it.kind == v.kind } else _vod.value + v
+        _vod.value = list
+        prefs.edit().putString("vod_$profileId", JSONArray(list.map { it.toJson() }).toString()).apply()
+        return !had
+    }
 }
 
 /**
- * Films and series saved to watch later, newest first, per profile. Before 1.5.5 these were
- * "favourite" films and series; those move here the first time a profile opens.
+ * Films and series saved to watch later, newest first, per profile. Separate from favourites.
+ * (1.5.5 seeded it once from the film and series favourites, which 1.5.6 shows again as favourites.)
  */
 class WatchlistStore(context: Context) {
     private val prefs = context.getSharedPreferences("watchlist", Context.MODE_PRIVATE)

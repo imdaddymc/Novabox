@@ -31,7 +31,7 @@ the red, green, yellow or blue buttons.
 - **Picture** settings: always play the best quality, match the TV's frame rate to the film, HDR output, and an optional light sharpen filter
 - Films and series by category, with posters, details, seasons and episodes. Shows a portal files under Movies are moved to the Series tab
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
-- Favourites (♥) for channels, and a **Watchlist** for films and series to watch later, saved on the device for each profile
+- Favourites (♥) for channels, films and series, and a separate **Watchlist** for films and series to watch later, saved on the device for each profile
 - Search across channels, films and series
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.
@@ -103,8 +103,8 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 | Where | How |
 |---|---|
 | Top tab bar | Icons for Live TV · Free TV · Movies · Series · Favourites · Search · (Debrid) · Settings. The tab you move onto opens up to show its name. Move with ◀ ▶, then ▼ into the page |
-| Add a favourite | The **Favourite** button on a channel's panel (▶ from the list) or in the player menu. A ♥ marks favourites in the lists |
-| Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories, or on the Favourites tab. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off |
+| Add a favourite | The **Favourite** button on a channel's panel (▶ from the list), a film's or series' page, or in the player menu. A ♥ marks favourites in the lists |
+| Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories. It's separate from favourites: a title can be in either or both. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off |
 | Search | Choose the **Search** tab, press OK on the search box and type with the on-screen keyboard |
 | Back | Inside a page, jumps back to the tab bar. On the tab bar, exits the app |
 | Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio, Subtitles, Favourite) · Back closes the menu or the player |

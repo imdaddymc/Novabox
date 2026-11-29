@@ -13,6 +13,7 @@ the red, green, yellow or blue buttons.
 
 ## Features
 
+- A **Compass Dial splash** at launch: the gold Lodestar star inside a compass dial, with a gold arc sweeping round while the app starts. If the portal takes longer to answer, the same screen stays up and says what it is doing
 - Several portal profiles, each with its own **STB settings** laid out like a MAG box: STB model (MAG250 to
   MAG520), firmware, image and hardware version, user agent, screen resolution, MAC address, serial number,
   device IDs and signature. Empty fields show the value NovaBox will use. Plus optional portal login/password and time zone
@@ -62,6 +63,7 @@ the red, green, yellow or blue buttons.
 
 | | |
 |---|---|
+| ![Splash screen](docs/screenshots/00-splash.png) The Compass Dial splash at launch | |
 | ![Home with all tabs](docs/screenshots/01-home-tabs.png) Live TV and the tab bar | ![Free TV](docs/screenshots/02-free-tv.png) Free TV: no login needed |
 | ![Choose a country](docs/screenshots/03-free-tv-country.png) Free TV country picker | ![Free TV category](docs/screenshots/04-free-tv-category.png) Free TV categories |
 | ![Settings](docs/screenshots/05-settings-updates.png) Settings with App updates | ![Update available](docs/screenshots/06-update-available.png) An update is available |

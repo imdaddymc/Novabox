@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.5.2",
-  "notes": "NovaBox is now Lodestar: a new name and a gold compass-star logo on the home screen, the TV banner and the top bar. Your profiles, favourites and settings stay as they are. Also fixes channel initials showing behind real channel logos.",
+  "versionCode": 19,
+  "versionName": "1.5.3",
+  "notes": "A new Lodestar splash screen at launch: the gold compass star inside a compass dial, with a gold arc sweeping round while the app starts.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

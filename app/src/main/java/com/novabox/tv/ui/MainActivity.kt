@@ -39,12 +39,23 @@ import com.novabox.tv.data.PlayRequest
 import com.novabox.tv.data.PlaybackHolder
 import com.novabox.tv.player.PlayerActivity
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+private const val SPLASH_MS = 1800L
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    /** The splash always shows for a moment at launch; keys pressed meanwhile would move focus unseen underneath. */
+    private var splashIntro by androidx.compose.runtime.mutableStateOf(true)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        if (splashIntro) true else super.dispatchKeyEvent(event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not again when the TV recreates the activity (e.g. a resolution change).
+        if (savedInstanceState != null) splashIntro = false
         AppGraph.init(this)
         vm.start()
         setContent {
@@ -52,6 +63,11 @@ class MainActivity : ComponentActivity() {
                 ScreenBackground {
                     AppRoot(vm, onPlay = ::play, onExit = ::finish)
                     Toast(vm)
+                    // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
+                    LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = splashIntro, enter = fadeIn(), exit = fadeOut(androidx.compose.animation.core.tween(450)),
+                    ) { SplashScreen() }
                 }
             }
         }
@@ -81,24 +97,9 @@ private fun AppRoot(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () 
 
 @Composable
 private fun Connecting(vm: AppViewModel) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-        androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
-            contentDescription = null,
-            modifier = Modifier.size(96.dp),
-        )
-        Spacer(Modifier.height(20.dp))
-        Text("Lodestar", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Palette.text)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Connecting to ${vm.activeProfile?.name?.ifBlank { null } ?: vm.activeProfile?.portalUrl ?: "portal"}…",
-            color = Palette.muted, fontSize = 18.sp,
-        )
-        if (vm.liveLoading) {
-            Spacer(Modifier.height(8.dp))
-            Text("Loading channels", color = Palette.teal, fontSize = 14.sp)
-        }
-    }
+    // Same look as the splash, so a slow first connection carries straight on from it.
+    val name = vm.activeProfile?.name?.ifBlank { null } ?: vm.activeProfile?.portalUrl ?: "portal"
+    SplashScreen(if (vm.liveLoading) "Loading channels…" else "Connecting to $name…")
 }
 
 @Composable

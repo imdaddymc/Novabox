@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "1.5.6",
-  "notes": "Favourites and Watchlist are separate again: film and series pages have both buttons, and your film and series favourites are back on the Favourites tab. A watchlist film you finish leaves the watchlist and offers to become a favourite. New: a card in the top right tells you when a show on your watchlist or favourites gets new episodes. Press Watch to go straight to it, or Dismiss; it hides by itself after 7 seconds.",
+  "versionCode": 23,
+  "versionName": "1.5.7",
+  "notes": "The Free TV tab has moved along the tab bar to sit right after Favourites.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

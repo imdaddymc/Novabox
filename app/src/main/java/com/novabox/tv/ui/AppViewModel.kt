@@ -36,7 +36,7 @@ sealed interface Route {
     data object NetworkCheck : Route
 }
 
-enum class HomeTab(val label: String) { LIVE("Live TV"), FREE_TV("Free TV"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
+enum class HomeTab(val label: String) { LIVE("Live TV"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), FREE_TV("Free TV"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
 
 /** Paged list of movies or series for one category. */
 class VodList {

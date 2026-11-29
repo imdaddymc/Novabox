@@ -102,7 +102,7 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 
 | Where | How |
 |---|---|
-| Top tab bar | Icons for Live TV · Free TV · Movies · Series · Favourites · Search · (Debrid) · Settings. The tab you move onto opens up to show its name. Move with ◀ ▶, then ▼ into the page |
+| Top tab bar | Icons for Live TV · Movies · Series · Favourites · Free TV · Search · (Debrid) · Settings. The tab you move onto opens up to show its name. Move with ◀ ▶, then ▼ into the page |
 | Add a favourite | The **Favourite** button on a channel's panel (▶ from the list), a film's or series' page, or in the player menu. A ♥ marks favourites in the lists |
 | Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories. It's separate from favourites: a title can be in either or both. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off. A watchlist film you finish leaves the watchlist and offers to become a favourite |
 | New episodes | Shows on your watchlist or favourites are checked a little after start-up and every 3 hours. New episodes pop up as a card in the top right: **Watch** plays the first new one, **Dismiss** or Back closes it, and it hides by itself after 7 seconds |

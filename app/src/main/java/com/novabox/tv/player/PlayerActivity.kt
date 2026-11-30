@@ -634,8 +634,6 @@ class PlayerActivity : ComponentActivity() {
             Icon(Icons.Filled.SkipNext, null, Modifier.size(24.dp), tint = Color(0xFF0A0E18))
             Spacer(Modifier.width(8.dp))
             Text("Skip intro", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18))
-            Spacer(Modifier.width(12.dp))
-            Text("OK", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5A6478))
         }
     }
 

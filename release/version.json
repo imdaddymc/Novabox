@@ -1,6 +1,6 @@
 {
-  "versionCode": 24,
-  "versionName": "1.5.8",
-  "notes": "In the live player menu, the Favourite button is now just a heart: filled red for a favourite, outlined when not. Buttons in sideways-scrolling rows (player menu, film and series pages, episodes, seasons) no longer get their edges cut off when highlighted.",
+  "versionCode": 25,
+  "versionName": "1.5.9",
+  "notes": "The Skip intro button now just says Skip intro. Press OK to skip, as before.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

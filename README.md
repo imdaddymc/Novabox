@@ -32,6 +32,7 @@ the red, green, yellow or blue buttons.
 - Films and series by category, with posters, details, seasons and episodes. Shows a portal files under Movies are moved to the Series tab
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
 - Favourites (♥) for channels, films and series, and a separate **Watchlist** for films and series to watch later, saved on the device for each profile
+- **Episode descriptions** on a series page: move along the episodes and the one you're on shows its title and plot underneath. The portal's own text is used first; what it leaves out is looked up on TVmaze (free, no account) by show, season and episode, and kept on the TV for a week
 - Search across channels, films and series
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.

@@ -155,6 +155,8 @@ data class VodItem(
 data class Season(
     val id: String, val name: String, val cmd: String, val episodes: List<Int>,
     val episodeCmds: Map<Int, String> = emptyMap(), val episodeMinutes: Map<Int, Int> = emptyMap(),
+    /** Each episode's title and plot, when the portal sends them. */
+    val episodeText: Map<Int, EpisodeText> = emptyMap(),
 ) {
     fun cmdFor(ep: Int) = episodeCmds[ep] ?: cmd
 }

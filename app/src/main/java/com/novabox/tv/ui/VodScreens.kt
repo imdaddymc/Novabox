@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.novabox.tv.data.AppGraph
+import com.novabox.tv.data.EpisodeInfo
+import com.novabox.tv.data.EpisodeText
 import com.novabox.tv.data.PlayRequest
 import com.novabox.tv.data.VodItem
 import com.novabox.tv.data.VodKind
@@ -346,6 +349,7 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit) {
     val saved by AppGraph.watchlist.items.collectAsState()
     val onList = saved.any { it.id == item.id && it.kind == item.kind }
@@ -357,10 +361,19 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     LaunchedEffect(vm.seasons) { rememberSeasons(item, vm.seasons) }
     val playFocus = remember { FocusRequester() }
     var seasonIdx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+    // The buttons sit in a lazy list that may not be laid out on the first frame: try again for a few frames.
+    LaunchedEffect(Unit) {
+        repeat(10) {
+            if (runCatching { playFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { }
+        }
+    }
     // A corner card closed: back to the first button.
     val refocusSeen = remember { vm.refocus }
     LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) runCatching { playFocus.requestFocus() } }
+    // Episode titles and plots the portal leaves out, looked up online by show name (cached for a week).
+    var online by remember(item.id) { mutableStateOf<Map<String, EpisodeText>>(emptyMap()) }
+    LaunchedEffect(item.id) { if (item.kind == VodKind.SERIES) online = runCatching { EpisodeInfo.online(item) }.getOrDefault(emptyMap()) }
 
     Box(Modifier.fillMaxSize()) {
         if (item.poster.isNotBlank()) {
@@ -455,15 +468,20 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 SectionTitle("EPISODES")
                                 // Long seasons open where you left off, or at the newest episode for long daily
                                 // shows, instead of making you scroll from episode 1.
-                                val epState = remember(item.id, season.id) {
-                                    androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = episodeStartIndex(season.episodes) { ep -> watch[WatchEntry.episodeKey(item, season, ep)] })
-                                }
+                                val startIdx = remember(item.id, season.id) { episodeStartIndex(season.episodes) { ep -> watch[WatchEntry.episodeKey(item, season, ep)] } }
+                                val epState = remember(item.id, season.id) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = startIdx) }
+                                var shownEp by remember(item.id, season.id) { mutableStateOf(season.episodes.getOrNull(startIdx)) }
+                                // Moving onto an episode scrolls the page so its description underneath is in view.
+                                val aboutView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                                var epMoves by remember { mutableIntStateOf(0) }
+                                LaunchedEffect(epMoves) { if (epMoves > 0) runCatching { aboutView.bringIntoView() } }
                                 LazyRow(state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
                                     items(season.episodes) { ep ->
                                         val w = watch[WatchEntry.episodeKey(item, season, ep)]
                                         FocusSurface(
                                             onClick = { onPlay(episodeRequest(item, season, ep)) },
                                             focusedScale = 1.08f,
+                                            onFocus = { shownEp = ep; epMoves++ },
                                         ) { f ->
                                             Column(Modifier.width(120.dp).padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
@@ -484,6 +502,9 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                         }
                                     }
                                 }
+                                shownEp?.let { ep ->
+                                    EpisodeAbout(ep, episodeTextFor(season, ep, vm.seasons.size, online), Modifier.bringIntoViewRequester(aboutView))
+                                }
                             }
                         }
                     }
@@ -492,6 +513,30 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
             }
         }
     }
+}
+
+/** The focused episode's title and plot under the episode row. Fixed height so the page doesn't jump. */
+@Composable
+private fun EpisodeAbout(ep: Int, text: EpisodeText?, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(0.85f).height(96.dp).padding(start = 10.dp, top = 6.dp)) {
+        val title = text?.title?.takeIf { it.isNotBlank() }
+        Text(if (title != null) "Episode $ep · $title" else "Episode $ep", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val plot = text?.plot?.takeIf { it.isNotBlank() }
+        Text(
+            plot ?: "No description for this episode",
+            fontSize = 14.sp, color = if (plot != null) Palette.text.copy(alpha = 0.8f) else Palette.muted,
+            maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The portal's own episode text, filled in from the online lookup where the portal has none. */
+internal fun episodeTextFor(season: Season, ep: Int, seasonCount: Int, online: Map<String, EpisodeText>): EpisodeText? {
+    val own = season.episodeText[ep]
+    val web = EpisodeInfo.seasonNumber(season, seasonCount)?.let { online["$it:$ep"] }
+    if (own == null) return web
+    if (web == null) return own
+    return EpisodeText(own.title.ifBlank { web.title }, own.plot.ifBlank { web.plot })
 }
 
 /**

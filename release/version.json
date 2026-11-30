@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.5.9",
-  "notes": "The Skip intro button now just says Skip intro. Press OK to skip, as before.",
+  "versionCode": 26,
+  "versionName": "1.6.0",
+  "notes": "Series pages now show each episode's title and description under the episode row. Move along the episodes to read each one. Text comes from your provider, or is looked up online when the provider has none.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

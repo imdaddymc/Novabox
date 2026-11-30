@@ -389,14 +389,18 @@ class StalkerClient(val profile: Profile) {
             val listed = o.optJSONArray("series")?.let { s -> (0 until s.length()).map { s.optInt(it) } }.orEmpty().filter { it > 0 }
             if (listed.isNotEmpty()) return@mapIndexedNotNull Season(sid, name, o.optString("cmd"), listed)
             val minutes = mutableMapOf<Int, Int>()
-            val eps = runCatching { episodesOf(type, item, sid, minutes) }.getOrDefault(emptyList())
+            val texts = mutableMapOf<Int, EpisodeText>()
+            val eps = runCatching { episodesOf(type, item, sid, minutes, texts) }.getOrDefault(emptyList())
             if (eps.isEmpty()) null
-            else Season(sid, name, o.optString("cmd"), eps.map { it.first }, eps.associate { it.first to it.second }, minutes.toMap())
+            else Season(sid, name, o.optString("cmd"), eps.map { it.first }, eps.associate { it.first to it.second }, minutes.toMap(), texts.toMap())
         }
     }
 
     /** Episodes listed one by one under a season: (episode number, play command). */
-    private suspend fun episodesOf(type: String, item: VodItem, seasonId: String, minutes: MutableMap<Int, Int> = mutableMapOf()): List<Pair<Int, String>> {
+    private suspend fun episodesOf(
+        type: String, item: VodItem, seasonId: String,
+        minutes: MutableMap<Int, Int> = mutableMapOf(), texts: MutableMap<Int, EpisodeText> = mutableMapOf(),
+    ): List<Pair<Int, String>> {
         suspend fun page(p: Int): JSONObject? = call(
             mapOf(
                 "type" to type, "action" to "get_ordered_list", "movie_id" to item.id, "season_id" to seasonId,
@@ -435,8 +439,22 @@ class StalkerClient(val profile: Profile) {
                 ?: Regex("""\d+""").findAll(o.optString("name")).lastOrNull()?.value?.toIntOrNull() ?: (out.size + 1)
             out += n to cmd
             runtimeMinutes(o)?.let { minutes[n] = it }
+            episodeText(o, item)?.let { texts[n] = it }
         }
         return out.distinctBy { it.first }.sortedBy { it.first }
+    }
+
+    /** An episode row's own title and plot. Titles that only repeat the show or "Episode 3" are dropped. */
+    internal fun episodeText(o: JSONObject, item: VodItem): EpisodeText? {
+        val plot = listOf("description", "descr", "plot", "overview").map { o.optString(it).trim() }
+            .firstOrNull { it.isNotEmpty() && it != "null" && !it.equals(item.description.trim(), ignoreCase = true) }.orEmpty()
+        val title = o.optString("name").trim().takeUnless { t ->
+            t.isEmpty() || t == "null" || t.equals(item.name.trim(), ignoreCase = true) ||
+                Regex("""(?i)^(episode|ep|e|серия|épisode|folge)?\s*\.?\s*\d+\s*$""").matches(t) ||
+                // "Breaking Bad S01E01" / "1x01" only repeat the numbers.
+                Regex("""(?i)\bS\d{1,2}\s*E\d{1,3}\b|\b\d{1,2}x\d{1,3}\b""").containsMatchIn(t)
+        }.orEmpty()
+        return if (plot.isEmpty() && title.isEmpty()) null else EpisodeText(title, plot)
     }
 
     /** An episode's length from whichever field the portal uses: minutes, seconds or "h:mm:ss". */

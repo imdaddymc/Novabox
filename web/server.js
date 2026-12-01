@@ -187,7 +187,17 @@ async function relay(req, res, tok, rest) {
     if (!res.headersSent) send(res, 502, `Stream server unreachable: ${(e.cause && e.cause.code) || e.message}`, cors);
     return;
   }
-  if (!up.ok) log('stream', `HTTP ${up.status} from ${hostOf(target)} (${up.headers.get('content-type') || 'no type'})`);
+  if (up.status === 403 || up.status === 401) {
+    // Some stream servers refuse the set-top box headers; try once as a plain player.
+    log('stream', `HTTP ${up.status} from ${hostOf(up.url || target)}, retrying with plain headers`);
+    try {
+      const plain = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' };
+      if (headers.Range) plain.Range = headers.Range;
+      const up2 = await fetch(target, { headers: plain, redirect: 'follow', signal: ctrl.signal });
+      if (up2.ok) { s.headers = plain; up = up2; } else log('stream', `plain retry also HTTP ${up2.status} from ${hostOf(up2.url || target)}`);
+    } catch {}
+  }
+  if (!up.ok) log('stream', `HTTP ${up.status} from ${hostOf(up.url || target)} (${up.headers.get('content-type') || 'no type'})`);
   const ct = up.headers.get('content-type') || '';
   const finalUrl = up.url || target;
   const looksM3u8 = /mpegurl/i.test(ct) || /\.m3u8?(\?|$)/i.test(new URL(finalUrl).pathname);

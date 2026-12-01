@@ -69,23 +69,23 @@ let profiles = store.get('profiles', []);
 let activeId = store.get('active', profiles[0] && profiles[0].id);
 const active = () => profiles.find((p) => p.id === activeId) || null;
 // Portals and MACs typed before, offered again in the profile form.
-let history = Object.assign({ urls: [], macs: [] }, store.get('history', {}));
+let typed = Object.assign({ urls: [], macs: [] }, store.get('history', {}));
 function remember(p) {
   const add = (list, v) => [v, ...list.filter((x) => x !== v)].slice(0, 12);
-  if (p.portalUrl) history.urls = add(history.urls, p.portalUrl);
-  if (p.mac) history.macs = add(history.macs, p.mac);
-  store.set('history', history);
+  if (p.portalUrl) typed.urls = add(typed.urls, p.portalUrl);
+  if (p.mac) typed.macs = add(typed.macs, p.mac);
+  store.set('history', typed);
 }
 // Profiles live in this browser's storage and, as a backup, in an encrypted cookie the server sets.
-const syncCookie = () => fetch('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profiles, history, active: activeId }) }).catch(() => {});
+const syncCookie = () => fetch('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profiles, history: typed, active: activeId }) }).catch(() => {});
 const saveProfiles = () => { store.set('profiles', profiles); store.set('active', activeId); syncCookie(); };
 async function restoreProfiles() {
   try {
     const d = await (await fetch('/api/profiles')).json();
     if (d.history) {
-      history.urls = [...new Set([...history.urls, ...(d.history.urls || [])])].slice(0, 12);
-      history.macs = [...new Set([...history.macs, ...(d.history.macs || [])])].slice(0, 12);
-      store.set('history', history);
+      typed.urls = [...new Set([...typed.urls, ...(d.history.urls || [])])].slice(0, 12);
+      typed.macs = [...new Set([...typed.macs, ...(d.history.macs || [])])].slice(0, 12);
+      store.set('history', typed);
     }
     const known = new Set(profiles.map((p) => p.id));
     const extra = (d.profiles || []).filter((p) => p && p.id && !known.has(p.id));
@@ -775,9 +775,9 @@ function viewProfile(id) {
   const dl = (id, vals) => `<datalist id="${id}">${vals.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
   const form = `<form class="form" id="pform">
       ${f('name', 'Profile name', { ph: 'My provider' })}
-      ${f('portalUrl', 'Portal URL', { ph: 'http://example.com:8080/c/', type: 'url', list: 'dl-urls', hint: history.urls.length ? 'Portals you used before are suggested as you type.' : '' })}
+      ${f('portalUrl', 'Portal URL', { ph: 'http://example.com:8080/c/', type: 'url', list: 'dl-urls', hint: typed.urls.length ? 'Portals you used before are suggested as you type.' : '' })}
       ${f('mac', 'MAC address', { ph: '00:1A:79:12:34:56', list: 'dl-macs', hint: 'The MAC your provider registered. Colons are optional.' })}
-      ${dl('dl-urls', history.urls)}${dl('dl-macs', history.macs)}
+      ${dl('dl-urls', typed.urls)}${dl('dl-macs', typed.macs)}
       <details class="adv"><summary>STB settings (only if your provider needs them)</summary><div class="form">
         <div class="two"><div class="field"><label for="f-stbModel">STB model</label><select id="f-stbModel" name="stbModel">${MODELS.map((m) => `<option${(p.stbModel || 'MAG250') === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
         ${f('timezone', 'Time zone', { ph: 'Europe/London' })}</div>
@@ -950,7 +950,7 @@ const Engine = {
     };
     video.addEventListener('error', onErr);
     const p = video.play();
-    if (p && p.catch) p.catch(() => { if (!muted) { video.muted = true; video.play().catch(() => {}); toast('Press the speaker button for sound'); } });
+    if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError' && !muted) { video.muted = true; video.play().catch(() => {}); toast('Press the speaker button for sound'); } });
     return {
       get hls() { return hls; },
       audioTracks() {

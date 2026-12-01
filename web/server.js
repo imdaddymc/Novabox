@@ -69,6 +69,36 @@ function isAuthed(req) {
   return !!m && m[1].length === authToken.length && crypto.timingSafeEqual(Buffer.from(m[1]), Buffer.from(authToken));
 }
 
+// ---------------------------------------------------------------- remembered profiles (encrypted cookie)
+
+const COOKIE_KEY = crypto.createHash('sha256').update(SECRET + '|profiles|' + PASSWORD).digest();
+const COOKIE_PARTS = 4, COOKIE_CHUNK = 3600;
+function profileCookies(json, req) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', COOKIE_KEY, iv);
+  const enc = Buffer.concat([iv, c.update(require('zlib').deflateRawSync(Buffer.from(json))), c.final(), c.getAuthTag()]).toString('base64url');
+  if (enc.length > COOKIE_CHUNK * COOKIE_PARTS) return null;
+  const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  const out = [];
+  for (let i = 0; i < COOKIE_PARTS; i++) {
+    const part = enc.slice(i * COOKIE_CHUNK, (i + 1) * COOKIE_CHUNK);
+    out.push(part ? `lodestar_p${i}=${part}; Path=/api/profiles; HttpOnly; SameSite=Lax; Max-Age=63072000${secure}` : `lodestar_p${i}=; Path=/api/profiles; Max-Age=0`);
+  }
+  return out;
+}
+function readProfileCookie(req) {
+  const jar = Object.fromEntries((req.headers.cookie || '').split(/;\s*/).map((x) => { const i = x.indexOf('='); return [x.slice(0, i), x.slice(i + 1)]; }));
+  let enc = '';
+  for (let i = 0; i < COOKIE_PARTS && jar[`lodestar_p${i}`]; i++) enc += jar[`lodestar_p${i}`];
+  if (!enc) return null;
+  try {
+    const buf = Buffer.from(enc, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', COOKIE_KEY, buf.subarray(0, 12));
+    d.setAuthTag(buf.subarray(buf.length - 16));
+    return require('zlib').inflateRawSync(Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()])).toString('utf8');
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------- portal clients
 // The browser keeps the profiles and sends the one in use with each call, so the server keeps
 // nothing on disk and survives restarts (free hosts sleep and wipe their disk).
@@ -259,6 +289,20 @@ async function api(req, res, url) {
     return send(res, 401, { error: 'Wrong password' });
   }
   if (!isAuthed(req)) return send(res, 401, { error: 'Password needed' });
+  if (route === 'profiles') {
+    // Portal profiles (and previously typed portals/MACs) kept in an encrypted cookie, so they come back
+    // when the browser's storage is cleared or the app is opened from a home-screen icon.
+    if (req.method === 'POST') {
+      const data = await readJson(req);
+      const cookies = profileCookies(JSON.stringify({ profiles: data.profiles || [], history: data.history || {} }), req);
+      if (!cookies) return send(res, 413, { error: 'Too many profiles to keep in a cookie' });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': cookies });
+    }
+    const raw = readProfileCookie(req);
+    let data = { profiles: [], history: {} };
+    if (raw) try { data = JSON.parse(raw); } catch {}
+    return send(res, 200, data);
+  }
   if (route === 'defaults') {
     const mac = normalizeMac(url.searchParams.get('mac') || '');
     const model = url.searchParams.get('model') || 'MAG250';

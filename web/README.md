@@ -15,7 +15,7 @@ Android TV app (portal URL + MAC address) and has the same look and the main fea
 - Works with a mouse, touch, a keyboard (arrows, Enter, Esc) or a **game controller** (D-pad, A, B), so it
   never needs colour buttons
 
-Profiles, favourites and watch progress are kept in the browser (per profile). The server stores nothing.
+Profiles, favourites and watch progress are kept in the browser (per profile). Portal profiles, and the portals and MACs you typed before, are also kept in an encrypted cookie for two years, so they come back if the browser's storage is cleared; the profile form suggests them as you type. The server stores nothing.
 
 ## Why there's a small server
 

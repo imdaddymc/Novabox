@@ -68,7 +68,34 @@ const saveSettings = () => store.set('settings', settings);
 let profiles = store.get('profiles', []);
 let activeId = store.get('active', profiles[0] && profiles[0].id);
 const active = () => profiles.find((p) => p.id === activeId) || null;
-const saveProfiles = () => { store.set('profiles', profiles); store.set('active', activeId); };
+// Portals and MACs typed before, offered again in the profile form.
+let history = Object.assign({ urls: [], macs: [] }, store.get('history', {}));
+function remember(p) {
+  const add = (list, v) => [v, ...list.filter((x) => x !== v)].slice(0, 12);
+  if (p.portalUrl) history.urls = add(history.urls, p.portalUrl);
+  if (p.mac) history.macs = add(history.macs, p.mac);
+  store.set('history', history);
+}
+// Profiles live in this browser's storage and, as a backup, in an encrypted cookie the server sets.
+const syncCookie = () => fetch('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profiles, history, active: activeId }) }).catch(() => {});
+const saveProfiles = () => { store.set('profiles', profiles); store.set('active', activeId); syncCookie(); };
+async function restoreProfiles() {
+  try {
+    const d = await (await fetch('/api/profiles')).json();
+    if (d.history) {
+      history.urls = [...new Set([...history.urls, ...(d.history.urls || [])])].slice(0, 12);
+      history.macs = [...new Set([...history.macs, ...(d.history.macs || [])])].slice(0, 12);
+      store.set('history', history);
+    }
+    const known = new Set(profiles.map((p) => p.id));
+    const extra = (d.profiles || []).filter((p) => p && p.id && !known.has(p.id));
+    if (extra.length) {
+      profiles = [...profiles, ...extra];
+      if (!active()) activeId = d.active && profiles.some((p) => p.id === d.active) ? d.active : profiles[0].id;
+      store.set('profiles', profiles); store.set('active', activeId);
+    } else if (profiles.length) syncCookie();
+  } catch {}
+}
 const pkey = (k) => `${k}.${activeId}`;
 
 const favs = {
@@ -744,15 +771,17 @@ function viewProfile(id) {
   const p = isNew ? { id: uid(), name: '', portalUrl: '', mac: '00:1A:79:', stbModel: 'MAG250', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: 'en' } : profiles.find((x) => x.id === id);
   if (!p) { location.hash = '#/settings'; return; }
   const first = !profiles.length;
-  const f = (k, label, extra = {}) => `<div class="field"><label for="f-${k}">${label}</label><input type="${extra.type || 'text'}" id="f-${k}" name="${k}" value="${esc(p[k] || '')}" placeholder="${esc(extra.ph || '')}" autocomplete="off" spellcheck="false">${extra.hint ? `<div class="hint">${extra.hint}</div>` : ''}</div>`;
+  const f = (k, label, extra = {}) => `<div class="field"><label for="f-${k}">${label}</label><input type="${extra.type || 'text'}" id="f-${k}" name="${k}" value="${esc(p[k] || '')}" placeholder="${esc(extra.ph || '')}" autocomplete="${extra.ac || 'off'}"${extra.list ? ` list="${extra.list}"` : ''} spellcheck="false">${extra.hint ? `<div class="hint">${extra.hint}</div>` : ''}</div>`;
+  const dl = (id, vals) => `<datalist id="${id}">${vals.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
   const form = `<form class="form" id="pform">
       ${f('name', 'Profile name', { ph: 'My provider' })}
-      ${f('portalUrl', 'Portal URL', { ph: 'http://example.com:8080/c/', type: 'url' })}
-      ${f('mac', 'MAC address', { ph: '00:1A:79:12:34:56', hint: 'The MAC your provider registered. Colons are optional.' })}
+      ${f('portalUrl', 'Portal URL', { ph: 'http://example.com:8080/c/', type: 'url', list: 'dl-urls', hint: history.urls.length ? 'Portals you used before are suggested as you type.' : '' })}
+      ${f('mac', 'MAC address', { ph: '00:1A:79:12:34:56', list: 'dl-macs', hint: 'The MAC your provider registered. Colons are optional.' })}
+      ${dl('dl-urls', history.urls)}${dl('dl-macs', history.macs)}
       <details class="adv"><summary>STB settings (only if your provider needs them)</summary><div class="form">
         <div class="two"><div class="field"><label for="f-stbModel">STB model</label><select id="f-stbModel" name="stbModel">${MODELS.map((m) => `<option${(p.stbModel || 'MAG250') === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
         ${f('timezone', 'Time zone', { ph: 'Europe/London' })}</div>
-        <div class="two">${f('login', 'Portal login')}${f('password', 'Portal password', { type: 'password' })}</div>
+        <div class="two">${f('login', 'Portal login', { ac: 'username' })}${f('password', 'Portal password', { type: 'password', ac: 'current-password' })}</div>
         <div class="two">${f('serial', 'Serial number', { ph: 'auto' })}${f('signature', 'Signature', { ph: 'auto' })}</div>
         <div class="two">${f('deviceId', 'Device ID', { ph: 'auto' })}${f('deviceId2', 'Device ID 2', { ph: 'same as device ID' })}</div>
         ${f('userAgent', 'User agent', { ph: 'auto' })}
@@ -804,6 +833,7 @@ function viewProfile(id) {
       const i = profiles.findIndex((x) => x.id === np.id);
       if (i >= 0) profiles[i] = np; else profiles.push(np);
       activeId = np.id;
+      remember(np);
       saveProfiles();
       resetProfileState();
       S.account = r.account;
@@ -854,7 +884,7 @@ function showPassword() {
   view().innerHTML = `<div class="welcome"><div class="welcome-card">
     <div class="welcome-logo"><img src="icon.svg" alt=""><span class="wordmark">Lode<b>star</b></span></div>
     <p>This Lodestar server is protected. Enter its password.</p>
-    <form class="form" id="pwform"><input type="password" id="pw" placeholder="Password" autocomplete="current-password"><p class="err" id="pwerr" hidden></p><button class="btn primary">Unlock</button></form></div></div>`;
+    <form class="form" id="pwform" method="post" action="#"><input type="text" name="username" value="Lodestar" autocomplete="username" hidden><input type="password" id="pw" name="password" placeholder="Password" autocomplete="current-password"><p class="err" id="pwerr" hidden></p><button class="btn primary">Unlock</button></form></div></div>`;
   setTimeout(() => $('#pw').focus(), 50);
   $('#pwform').onsubmit = async (e) => {
     e.preventDefault();
@@ -1496,6 +1526,7 @@ setInterval(tick, 10e3); tick();
 async function boot() {
   try { serverStatus = await (await fetch('/api/status')).json(); } catch { view().innerHTML = '<div class="empty err">Lodestar\'s server can\'t be reached.</div>'; return; }
   if (serverStatus.needsPassword && !serverStatus.authed) return showPassword();
+  await restoreProfiles();
   if (!profiles.length) { location.hash = '#/profile/new'; return route(); }
   if (await connect()) route();
 }

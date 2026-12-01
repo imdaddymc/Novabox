@@ -13,8 +13,8 @@ android {
         applicationId = "com.novabox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.6.1"
+        versionCode = 28
+        versionName = "1.6.2"
     }
 
     // Every NovaBox build must be signed with the same key, or Android refuses to

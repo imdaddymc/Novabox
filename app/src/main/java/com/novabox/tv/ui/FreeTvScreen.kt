@@ -64,6 +64,8 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     }
     var focused by remember { mutableStateOf<Channel?>(null) }
     val listState = rememberLazyListState()
+    val entry = rememberContentEntry { vm.freeGroup }
+    val cf = rememberCategoryFocus()
     LaunchedEffect(vm.freeGroup, vm.freeCountry) { listState.scrollToItem(0); focused = null }
 
     if (pickCountry) CountryDialog(vm.freeCountry, onPick = { vm.chooseFreeCountry(it); pickCountry = false }, onDismiss = { pickCountry = false })
@@ -80,15 +82,15 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             Spacer(Modifier.height(18.dp))
             if (all.isNotEmpty()) {
                 SectionTitle("CATEGORIES")
-                LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
-                    item { GroupItem("All channels", all.size, vm.freeGroup == null) { vm.freeGroup = null } }
-                    if (hd.isNotEmpty()) item(key = HD_GROUP) { GroupItem("HD · 1080p and up", hd.size, vm.freeGroup == HD_GROUP) { vm.freeGroup = HD_GROUP } }
-                    groups.forEach { (g, n) -> item(key = g) { GroupItem(g, n, vm.freeGroup == g) { vm.freeGroup = g } } }
+                LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                    item { GroupItem("All channels", all.size, vm.freeGroup == null, Modifier.categoryItem(cf, 0, vm.freeGroup == null), onOpen = { entry.enter(null) }) { vm.freeGroup = null } }
+                    if (hd.isNotEmpty()) item(key = HD_GROUP) { GroupItem("HD · 1080p and up", hd.size, vm.freeGroup == HD_GROUP, Modifier.categoryItem(cf, 1, vm.freeGroup == HD_GROUP), onOpen = { entry.enter(HD_GROUP) }) { vm.freeGroup = HD_GROUP } }
+                    groups.forEachIndexed { i, (g, n) -> item(key = g) { GroupItem(g, n, vm.freeGroup == g, Modifier.categoryItem(cf, (if (hd.isNotEmpty()) 2 else 1) + i, vm.freeGroup == g), onOpen = { entry.enter(g) }) { vm.freeGroup = g } } }
                 }
             }
         }
 
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().backToCategory(cf)) {
             when {
                 vm.freeLoading -> CenterMessage("Loading free channels for ${country.name}…")
                 vm.freeError != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -99,7 +101,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                 all.isEmpty() -> CenterMessage("No free channels listed for ${country.name}")
                 else -> {
                     SectionTitle("FREE CHANNELS · ${list.size}")
-                    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                    LazyColumn(Modifier.contentEntry(entry), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                         itemsIndexed(list, key = { _, c -> c.id }) { index, c ->
                             FocusSurface(
                                 onClick = { onPlay(PlayRequest.Live(list, index, direct = true)) },
@@ -164,8 +166,8 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
 }
 
 @Composable
-private fun GroupItem(title: String, count: Int, selected: Boolean, onSelect: () -> Unit) {
-    FocusSurface(onClick = onSelect, onFocus = onSelect, selected = selected, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) { f ->
+private fun GroupItem(title: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit = {}, onSelect: () -> Unit) {
+    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, modifier = modifier.fillMaxWidth()) { f ->
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             Text(count.toString(), fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)

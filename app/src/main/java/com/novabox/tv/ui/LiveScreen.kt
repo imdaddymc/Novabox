@@ -78,39 +78,43 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         // Categories. ▶ goes into the guide's top row (it doesn't line up with the categories).
         val guideEntry = remember { androidx.compose.ui.focus.FocusRequester() }
         val guideItem = remember { androidx.compose.ui.focus.FocusRequester() }
+        val entry = rememberContentEntry { vm.selectedGenre }
+        val cf = rememberCategoryFocus()
         val catWidth by androidx.compose.animation.core.animateDpAsState(if (inCategories || vm.selectedGenre == AppViewModel.GUIDE) 210.dp else 128.dp, label = "categories")
         Column(Modifier.width(catWidth).fillMaxHeight().onFocusChanged { inCategories = it.hasFocus; if (it.hasFocus) inChannels = false }.onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight || vm.selectedGenre != AppViewModel.GUIDE) return@onPreviewKeyEvent false
             runCatching { guideEntry.requestFocus() }.isSuccess
         }) {
             SectionTitle("CATEGORIES")
-            LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+            LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                 item {
-                    GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null) { vm.selectedGenre = null }
+                    GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null, Modifier.categoryItem(cf, 0, vm.selectedGenre == null), onOpen = { entry.enter(null) }) { vm.selectedGenre = null }
                 }
                 item {
-                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem)) { vm.selectedGenre = AppViewModel.GUIDE }
+                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem).categoryItem(cf, 1, vm.selectedGenre == AppViewModel.GUIDE), onOpen = { runCatching { guideEntry.requestFocus() } }) { vm.selectedGenre = AppViewModel.GUIDE }
                 }
                 val recentCount = recent.count { r -> vm.channels.any { it.id == r.id } }
                 if (recentCount > 0) item {
-                    GenreItem("Recent", recentCount.takeIf { inCategories }, vm.selectedGenre == AppViewModel.RECENT) { vm.selectedGenre = AppViewModel.RECENT }
+                    GenreItem("Recent", recentCount.takeIf { inCategories }, vm.selectedGenre == AppViewModel.RECENT, Modifier.categoryItem(cf, 2, vm.selectedGenre == AppViewModel.RECENT), onOpen = { entry.enter(AppViewModel.RECENT) }) { vm.selectedGenre = AppViewModel.RECENT }
                 }
-                items(vm.genres, key = { it.id }) { g ->
+                val pre = if (recentCount > 0) 3 else 2
+                itemsIndexed(vm.genres, key = { _, g -> g.id }) { i, g ->
                     val count = remember(g.id, vm.channels) { vm.channels.count { it.genreId == g.id } }
-                    if (count > 0) GenreItem(g.title, count.takeIf { inCategories }, vm.selectedGenre == g.id) { vm.selectedGenre = g.id }
+                    if (count > 0) GenreItem(g.title, count.takeIf { inCategories }, vm.selectedGenre == g.id, Modifier.categoryItem(cf, pre + i, vm.selectedGenre == g.id), onOpen = { entry.enter(g.id) }) { vm.selectedGenre = g.id }
                 }
             }
         }
 
         if (vm.selectedGenre == AppViewModel.GUIDE) {
-            TvGuide(vm, list, play, Modifier.weight(1f), guideEntry, onLeave = { runCatching { guideItem.requestFocus() }.isSuccess })
+            TvGuide(vm, list, play, Modifier.weight(1f).backToCategory(cf), guideEntry, onLeave = { runCatching { guideItem.requestFocus() }.isSuccess })
             return@Row
         }
 
         // Channels
-        Column(Modifier.weight(1f).fillMaxHeight().onFocusChanged { if (it.hasFocus) inChannels = true }) {
+        Column(Modifier.weight(1f).fillMaxHeight().onFocusChanged { if (it.hasFocus) inChannels = true }.backToCategory(cf)) {
             SectionTitle(if (vm.selectedGenre == AppViewModel.RECENT) "RECENTLY WATCHED · ${list.size}" else "CHANNELS · ${list.size}")
             LazyColumn(
+                modifier = Modifier.contentEntry(entry),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp),
@@ -162,8 +166,8 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
 }
 
 @Composable
-private fun GenreItem(title: String, count: Int?, selected: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
-    FocusSurface(onClick = onSelect, onFocus = onSelect, selected = selected, focusedScale = 1.03f, modifier = modifier.fillMaxWidth()) { f ->
+private fun GenreItem(title: String, count: Int?, selected: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit = {}, onSelect: () -> Unit) {
+    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, modifier = modifier.fillMaxWidth()) { f ->
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             if (count != null) Text(count.toString(), fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)

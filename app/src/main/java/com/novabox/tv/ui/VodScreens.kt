@@ -45,7 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +78,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val watch by AppGraph.watch.entries.collectAsState()
     val resume = remember(watch, kind) { continueFor(watch.values, kind) }
     val watchlist = remember(saved, kind) { saved.filter { it.kind == kind } }
+    val entry = rememberContentEntry { vm.selectedCategory[kind] }
+    val cf = rememberCategoryFocus()
+    val showContinue = resume.isNotEmpty() || cat == CONTINUE
+    val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
+    val pre = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(210.dp).fillMaxHeight()) {
@@ -82,12 +90,12 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             if (cats.isEmpty()) Text("Loading…", color = Palette.muted)
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
             // one sits beside the poster (that changed the category and made the screen jump).
-            LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
-                if (resume.isNotEmpty() || cat == CONTINUE) item(key = CONTINUE) {
+            LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+                if (showContinue) item(key = CONTINUE) {
                     FocusSurface(
-                        onClick = { vm.selectedCategory[kind] = CONTINUE },
+                        onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
                         onFocus = { vm.selectedCategory[kind] = CONTINUE },
-                        selected = cat == CONTINUE, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth(),
+                        selected = cat == CONTINUE, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == CONTINUE),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue watching", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -95,11 +103,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                         }
                     }
                 }
-                if (watchlist.isNotEmpty() || cat == WATCHLIST) item(key = WATCHLIST) {
+                if (showWatchlist) item(key = WATCHLIST) {
                     FocusSurface(
-                        onClick = { vm.selectedCategory[kind] = WATCHLIST },
+                        onClick = { vm.selectedCategory[kind] = WATCHLIST; entry.enter(WATCHLIST) },
                         onFocus = { vm.selectedCategory[kind] = WATCHLIST },
-                        selected = cat == WATCHLIST, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth(),
+                        selected = cat == WATCHLIST, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, if (showContinue) 1 else 0, cat == WATCHLIST),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -107,18 +115,18 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                         }
                     }
                 }
-                items(cats, key = { it.id }) { g ->
+                itemsIndexed(cats, key = { _, g -> g.id }) { i, g ->
                     FocusSurface(
-                        onClick = { vm.selectedCategory[kind] = g.id },
+                        onClick = { vm.selectedCategory[kind] = g.id; entry.enter(g.id) },
                         onFocus = { vm.selectedCategory[kind] = g.id },
-                        selected = g.id == cat, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth(),
+                        selected = g.id == cat, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, pre + i, g.id == cat),
                     ) { _ ->
                         Text(g.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
                     }
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
             if (cat == CONTINUE) ContinueGrid(resume, onPlay) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs)
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
@@ -126,9 +134,79 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     }
 }
 
-/** Focus entering a category list goes back to the category last focused there (the selected one). */
+/**
+ * Keeps focus on the selected category whenever it comes back to a category list: ◀ from the
+ * posters/channels, Back from them, or ▼ from the tab bar all land on the selected category, never
+ * on whichever one happens to sit level with the poster (that switched categories: the "jumping").
+ */
+internal class CategoryFocus {
+    val list = androidx.compose.foundation.lazy.LazyListState()
+    val selected = FocusRequester()
+    var attached = false
+    var selectedIndex = -1
+
+    /** Back from the content: focus the selected category, scrolling the list to it if needed. */
+    suspend fun focusSelected() {
+        if (attached && runCatching { selected.requestFocus() }.isSuccess) return
+        if (selectedIndex >= 0) list.scrollToItem(selectedIndex)
+        repeat(10) {
+            kotlinx.coroutines.delay(30)
+            if (attached && runCatching { selected.requestFocus() }.isSuccess) return
+        }
+    }
+}
+
+@Composable internal fun rememberCategoryFocus(): CategoryFocus = remember { CategoryFocus() }
+
+/** The category list itself: entering it goes to the selected category. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun Modifier.categoryRestorer(): Modifier = this.then(Modifier.focusRestorer())
+internal fun Modifier.categoryList(cf: CategoryFocus): Modifier =
+    this.focusProperties { enter = { if (cf.attached) cf.selected else FocusRequester.Default } }.focusGroup()
+
+/** On each category row; [index] is its position in the list. */
+@Composable
+internal fun Modifier.categoryItem(cf: CategoryFocus, index: Int, isSelected: Boolean): Modifier {
+    if (!isSelected) return this
+    androidx.compose.runtime.SideEffect { cf.selectedIndex = index }
+    androidx.compose.runtime.DisposableEffect(cf) { cf.attached = true; onDispose { cf.attached = false } }
+    return this.focusRequester(cf.selected)
+}
+
+/** On the posters/channels beside a category list: Back returns to the selected category. */
+@Composable
+internal fun Modifier.backToCategory(cf: CategoryFocus): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.onBackKey { scope.launch { cf.focusSelected() } }
+}
+
+/**
+ * OK on a category opens it: focus moves into its posters/channels as soon as there is one to land on
+ * (it may still be loading). Gives up after a few seconds, or as soon as another category is picked.
+ */
+internal class ContentEntry {
+    val requester = FocusRequester()
+    var hasFocus = false
+    var tick by mutableIntStateOf(0)
+    var key: Any? = null
+    fun enter(forKey: Any?) { key = forKey; tick++ }
+}
+
+@Composable
+internal fun rememberContentEntry(currentKey: () -> Any?): ContentEntry {
+    val e = remember { ContentEntry() }
+    LaunchedEffect(e.tick) {
+        if (e.tick == 0) return@LaunchedEffect
+        repeat(80) {
+            if (e.hasFocus || currentKey() != e.key) return@LaunchedEffect
+            if (runCatching { e.requester.requestFocus() }.isSuccess && e.hasFocus) return@LaunchedEffect
+            kotlinx.coroutines.delay(50)
+        }
+    }
+    return e
+}
+
+internal fun Modifier.contentEntry(e: ContentEntry): Modifier =
+    this.focusRequester(e.requester).onFocusChanged { e.hasFocus = it.hasFocus }.focusGroup()
 
 private const val CONTINUE = "__continue"
 private const val WATCHLIST = "__watchlist"

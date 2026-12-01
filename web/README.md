@@ -36,6 +36,14 @@ Other devices on your Wi-Fi can open the "On your network" address the window pr
 Edge, and Chrome only allows it on `https` or `localhost` pages, so cast from the PC itself (or use option 2).
 The Chromecast fetches streams from the PC, so keep it on while casting.
 
+### Use it away from home (free Cloudflare link)
+
+Double-click `start-online.bat` instead. The first time, it installs Cloudflare's free tunnel tool
+(close the window and run it again afterwards) and asks for a password. It then prints an
+`https://….trycloudflare.com` link that works on any device, anywhere, and can cast. Streams still come from
+your home internet, so providers that block cloud servers keep working. The link changes each time you start it,
+and your PC must stay on.
+
 ## Option 2: free hosting on Render
 
 1. Sign up at https://render.com (free, no card needed for the free plan)

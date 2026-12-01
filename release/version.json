@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "1.6.0",
-  "notes": "Series pages now show each episode's title and description under the episode row. Move along the episodes to read each one. Text comes from your provider, or is looked up online when the provider has none.",
+  "versionCode": 27,
+  "versionName": "1.6.1",
+  "notes": "Fixes Movies, Series, Live and Free TV jumping to a different category when you press left from the posters or channels. Left now goes back to the category you were in.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

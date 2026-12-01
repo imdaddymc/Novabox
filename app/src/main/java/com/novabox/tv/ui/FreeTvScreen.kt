@@ -80,7 +80,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             Spacer(Modifier.height(18.dp))
             if (all.isNotEmpty()) {
                 SectionTitle("CATEGORIES")
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                     item { GroupItem("All channels", all.size, vm.freeGroup == null) { vm.freeGroup = null } }
                     if (hd.isNotEmpty()) item(key = HD_GROUP) { GroupItem("HD · 1080p and up", hd.size, vm.freeGroup == HD_GROUP) { vm.freeGroup = HD_GROUP } }
                     groups.forEach { (g, n) -> item(key = g) { GroupItem(g, n, vm.freeGroup == g) { vm.freeGroup = g } } }

@@ -84,7 +84,7 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             runCatching { guideEntry.requestFocus() }.isSuccess
         }) {
             SectionTitle("CATEGORIES")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+            LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                 item {
                     GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null) { vm.selectedGenre = null }
                 }

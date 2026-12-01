@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,7 +80,9 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
         Column(Modifier.width(210.dp).fillMaxHeight()) {
             SectionTitle("CATEGORIES")
             if (cats.isEmpty()) Text("Loading…", color = Palette.muted)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+            // focusRestorer: ◀ from the posters returns to the selected category, not whichever
+            // one sits beside the poster (that changed the category and made the screen jump).
+            LazyColumn(Modifier.categoryRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                 if (resume.isNotEmpty() || cat == CONTINUE) item(key = CONTINUE) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE },
@@ -122,6 +125,10 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
         }
     }
 }
+
+/** Focus entering a category list goes back to the category last focused there (the selected one). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun Modifier.categoryRestorer(): Modifier = this.then(Modifier.focusRestorer())
 
 private const val CONTINUE = "__continue"
 private const val WATCHLIST = "__watchlist"

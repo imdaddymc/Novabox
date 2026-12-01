@@ -163,12 +163,37 @@ const nowNext = (id) => {
   return { now: i >= 0 ? e.list[i] : null, next: i >= 0 ? e.list[i + 1] : e.list.find((x) => x.start > t), list: e.list };
 };
 
+// ================================================================ phone / tablet detection
+// Phones get a compact touch layout: tabs move to a bottom bar, smaller rows and three posters a row.
+const Device = {
+  detect() {
+    const ua = navigator.userAgent || '';
+    const uaTablet = /iPad|Android(?!.*Mobile)|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const uaMobile = !uaTablet && (/Mobi|iPhone|iPod|Windows Phone/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile));
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const short = Math.min(screen.width, screen.height);
+    const phone = !!uaMobile || (coarse && short < 600) || (coarse && window.innerWidth < 600);
+    const tablet = !phone && (uaTablet || (coarse && short < 1100));
+    const root = document.documentElement;
+    root.classList.toggle('mobile', phone);
+    root.classList.toggle('tablet', tablet);
+    root.classList.toggle('touch', coarse || phone || tablet);
+    this.phone = phone; this.tablet = tablet;
+  },
+};
+Device.detect();
+window.addEventListener('resize', () => Device.detect());
+window.addEventListener('orientationchange', () => setTimeout(() => Device.detect(), 200));
+
 // ================================================================ routing
 const TABS = [
   ['live', 'Live TV', 'live'], ['movies', 'Movies', 'movie'], ['series', 'Series', 'series'],
   ['favourites', 'Favourites', 'heart'], ['search', 'Search', 'search'], ['settings', 'Settings', 'settings'],
 ];
 function renderTabs(cur) {
+  const t = TABS.find((x) => x.id === cur || x[0] === cur);
+  const sec = $('#section-title');
+  if (sec) sec.textContent = t ? (cur === 'live' && /guide/.test(location.hash) ? 'TV guide' : t[1]) : '';
   $('#tabs').innerHTML = TABS.map(([id, label, ic]) =>
     `<a class="tab${cur === id ? ' on' : ''}" href="#/${id}" data-tab="${id}" aria-label="${label}">${icon(ic)}<span>${label}</span></a>`).join('');
 }
@@ -1216,7 +1241,11 @@ const Player = {
       case 'fav': favs.toggle('ch', c.ch); return this.drawButtons();
       case 'full': {
         const el = $('#player');
-        if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else el.requestFullscreen?.().catch(() => {});
+        if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+        if (el.requestFullscreen) {
+          // On phones, turn to landscape once full screen.
+          el.requestFullscreen().then(() => { if (Device.phone && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {});
+        } else if (this.video().webkitEnterFullscreen) this.video().webkitEnterFullscreen(); // iPhone Safari
       }
     }
   },
@@ -1472,6 +1501,7 @@ async function boot() {
 }
 
 Player.init();
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) try { screen.orientation.unlock(); } catch {} });
 castPlaceholder();
 if (window.cast && cast.framework) Cast.init();
 boot();

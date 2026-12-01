@@ -293,3 +293,128 @@ details.adv[open] summary { margin-bottom: 14px; }
   .pbtn { width: 42px; height: 42px; }
   .cast-art-inner { flex-direction: column; text-align: center; }
 }
+
+/* ---------------------------------------------------------------- phones (html.mobile, set by app.js) */
+.section-title { display: none; }
+html.mobile body { font-size: 14px; }
+html.mobile {
+  --gutter: 14px;
+  --tabbar: calc(62px + env(safe-area-inset-bottom));
+}
+html.mobile #topbar { flex-wrap: nowrap; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px; background: rgba(10,14,24,.96); }
+html.mobile .brand img { width: 32px; height: 32px; border-radius: 8px; }
+html.mobile #topbar .wordmark, html.mobile .clock { display: none; }
+html.mobile .section-title { display: block; font-size: 20px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.mobile .top-right { margin-left: 0; }
+/* Tabs become a bottom bar */
+html.mobile #tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; order: 0; flex-basis: auto; display: grid; grid-template-columns: repeat(6, 1fr); gap: 0;
+  height: var(--tabbar); padding: 4px 4px env(safe-area-inset-bottom); background: rgba(13,18,32,.97); border-top: 1px solid #1d2539; backdrop-filter: blur(10px); overflow: visible; }
+html.mobile .tab { flex-direction: column; justify-content: center; gap: 2px; height: 54px; padding: 0; border-radius: 12px; border: 0; color: var(--muted); }
+html.mobile .tab span, html.mobile .tab.on span { display: block; font-size: 10.5px; font-weight: 600; }
+html.mobile .tab svg { width: 24px; height: 24px; }
+html.mobile .tab.on { background: none; color: var(--gold); }
+html.mobile .tab:hover { background: none; }
+html.mobile main { padding: 6px var(--gutter) calc(var(--tabbar) + 18px); }
+html.mobile .toast { bottom: calc(var(--tabbar) + 14px); }
+html.mobile .label { font-size: 11.5px; margin-bottom: 8px; }
+/* Groups and categories: one scrolling row of chips */
+html.mobile .live, html.mobile .vod { grid-template-columns: minmax(0, 1fr); gap: 12px; height: auto; min-height: 0; }
+html.mobile .live .panel { display: none; }
+html.mobile .live .groups .label, html.mobile .vod .cats .label { display: none; }
+html.mobile .live .groups .scroll, html.mobile .vod .cats .scroll { display: flex; gap: 8px; overflow-x: auto; flex: none; margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter); scrollbar-width: none; }
+html.mobile .live .groups .scroll::-webkit-scrollbar, html.mobile .vod .cats .scroll::-webkit-scrollbar { display: none; }
+html.mobile .vod .cats { position: static; max-height: none; }
+html.mobile .group { display: inline-flex; align-items: center; gap: 6px; width: auto; flex: none; margin: 0; height: 36px; padding: 0 14px; font-size: 14px; border-radius: 999px; }
+html.mobile .group .count { float: none; margin: 0; order: 2; }
+html.mobile .filter { height: 42px; margin-bottom: 10px; }
+/* Channel rows */
+html.mobile .row { min-height: 56px; gap: 10px; padding: 6px 10px; margin-bottom: 6px; border-radius: 10px; }
+html.mobile .row .num { width: 26px; font-size: 13px; }
+html.mobile .row .badge { width: 40px; height: 40px; font-size: 12px; }
+html.mobile .row .name { font-size: 15px; }
+html.mobile .row .now { font-size: 12px; }
+html.mobile .hgrid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+/* Posters: three a row */
+html.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+html.mobile .card { border-radius: 10px; border-width: 2px; }
+html.mobile .card:hover { transform: none; }
+html.mobile .poster .ph { padding: 8px; font-size: 12px; }
+html.mobile .poster .fav { width: 24px; height: 24px; top: 5px; right: 5px; }
+html.mobile .poster .fav svg { width: 14px; height: 14px; }
+html.mobile .cbody { padding: 6px 8px 8px; }
+html.mobile .cbody .t { font-size: 12.5px; }
+html.mobile .cbody .muted { font-size: 11px; }
+/* Details: small poster beside the title */
+html.mobile .back-link { margin-bottom: 12px; }
+html.mobile .dgrid { grid-template-columns: 110px minmax(0, 1fr); gap: 14px; }
+html.mobile .dposter { width: 110px; border-radius: 10px; }
+html.mobile .dposter .ph { font-size: 11px; padding: 8px; }
+html.mobile .details h1 { font-size: 22px; }
+html.mobile .dmeta { font-size: 13px; gap: 6px; margin-bottom: 12px; }
+html.mobile .dgrid > div:last-child { display: contents; }
+html.mobile .dgrid > div:last-child > h1, html.mobile .dgrid > div:last-child > .dmeta { grid-column: 2; }
+html.mobile .dgrid > div:last-child > h1 { grid-row: 1; align-self: end; }
+html.mobile .dgrid > div:last-child > .dmeta { grid-row: 2; align-self: start; }
+html.mobile .dgrid .dposter { grid-row: 1 / span 2; }
+html.mobile .dgrid > div:last-child > .actions, html.mobile .dgrid > div:last-child > .desc, html.mobile .dgrid > div:last-child > .credits, html.mobile .dgrid > div:last-child > #seasons { grid-column: 1 / -1; }
+html.mobile .desc { font-size: 14px; margin: 4px 0 0; }
+html.mobile .credits { font-size: 13px; margin: 8px 0 0; }
+html.mobile .actions .btn { flex: 1; justify-content: center; min-width: 0; }
+html.mobile .btn { height: 44px; padding: 0 16px; font-size: 15px; }
+html.mobile .btn.small { height: 36px; font-size: 13px; padding: 0 12px; }
+html.mobile .seasons { flex-wrap: nowrap; overflow-x: auto; margin: 18px calc(-1 * var(--gutter)) 12px; padding: 0 var(--gutter); scrollbar-width: none; }
+html.mobile .chipbtn { flex: none; height: 36px; font-size: 14px; }
+html.mobile .eps { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+html.mobile .ep { min-height: 52px; padding: 8px 10px; }
+html.mobile .ep .t { font-size: 13px; }
+/* Guide */
+html.mobile .guide { height: calc(100vh - 56px - var(--tabbar) - 30px); height: calc(100dvh - 56px - var(--tabbar) - 30px); }
+html.mobile .guide-head h2 { display: none; }
+html.mobile .guide-head select { flex: 1; min-width: 0 !important; height: 38px; }
+html.mobile .gtimes .corner, html.mobile .gch { width: 104px; }
+html.mobile .gch { padding: 0 8px; }
+html.mobile .gch .badge { display: none; }
+html.mobile .gname { font-size: 13px; }
+html.mobile .grow { height: 54px; }
+html.mobile .gcell .t { font-size: 12.5px; }
+html.mobile .gcell .s { font-size: 11px; }
+/* Settings and forms */
+html.mobile .box { padding: 16px; border-radius: 16px; margin-bottom: 16px; }
+html.mobile .settings h2 { font-size: 18px; }
+html.mobile .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+html.mobile .kv dd { margin-bottom: 8px; }
+html.mobile .two { grid-template-columns: minmax(0, 1fr); }
+html.mobile input[type=text], html.mobile input[type=password], html.mobile input[type=search], html.mobile input[type=url], html.mobile select { height: 44px; font-size: 16px; }
+html.mobile .search-box .btn { flex: none; }
+/* Player */
+html.mobile .p-top { padding: calc(12px + env(safe-area-inset-top)) var(--gutter) 40px; gap: 10px; }
+html.mobile .p-title { font-size: 17px; }
+html.mobile .p-sub { font-size: 12px; }
+html.mobile .p-bottom { padding: 40px var(--gutter) calc(16px + env(safe-area-inset-bottom)); }
+html.mobile .p-scrub { gap: 10px; font-size: 12px; margin-bottom: 10px; }
+html.mobile .p-buttons { gap: 8px; flex-wrap: nowrap; }
+html.mobile .pbtn { width: 42px; height: 42px; flex: none; }
+html.mobile .pbtn.big { width: 52px; height: 52px; }
+html.mobile .pbtn[data-tip]:hover::after { display: none; }
+html.mobile .p-menu { left: var(--gutter); right: var(--gutter); bottom: 100px; min-width: 0; }
+html.mobile .upnext { left: var(--gutter); right: var(--gutter); width: auto; bottom: 110px; }
+html.mobile .p-channels { width: 86vw; }
+html.mobile .cast-art img { width: 100px; }
+html.mobile .cast-device { font-size: 22px; }
+/* Welcome / setup */
+html.mobile .welcome { padding: 16px var(--gutter) 24px; align-items: start; }
+html.mobile .welcome-card { padding: 22px 18px; border-radius: 20px; }
+
+/* Tablets: touch-friendly, keep the desktop layout but without hover lifts */
+html.touch .card:hover { transform: none; }
+html.tablet .tab span { display: none; }
+html.tablet .tab.on span { display: inline; }
+html.tablet .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+/* Phone on its side: slimmer bars so more of the page shows */
+@media (orientation: landscape) {
+  html.mobile { --tabbar: calc(48px + env(safe-area-inset-bottom)); }
+  html.mobile .tab { height: 44px; }
+  html.mobile .tab span, html.mobile .tab.on span { display: none; }
+  html.mobile #topbar { padding-top: 6px; padding-bottom: 6px; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+  html.mobile main { padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+}

@@ -262,7 +262,7 @@ class StalkerClient {
     try {
       const r = await this.call({ type: 'itv', action: 'create_link', cmd, series: '', forced_storage: 'undefined', disable_ad: '0', download: '0', force_ch_link_check: '0' });
       link = (r.js && r.js.cmd) || '';
-    } catch {}
+    } catch (e) { console.log(`[link] create_link failed: ${e.message}`); }
     return cleanCmd(link || cmd);
   }
 

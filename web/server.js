@@ -60,6 +60,10 @@ function lanUrls() {
   return out.sort((a, b) => Number(/\/\/(192\.168|10\.)/.test(b)) - Number(/\/\/(192\.168|10\.)/.test(a)));
 }
 
+// Short log lines for the host's log page: hosts and errors only, never MACs or full links (they carry tokens).
+function hostOf(u) { try { const x = new URL(u); return x.host + x.pathname.replace(/\/[^/]*$/, '/…'); } catch { return '?'; } }
+function log(kind, msg) { console.log(`[${new Date().toISOString().slice(11, 19)}] ${kind}: ${msg}`); }
+
 // ---------------------------------------------------------------- password
 
 const authToken = PASSWORD ? crypto.createHmac('sha256', SECRET + PASSWORD).update('lodestar').digest('hex') : '';
@@ -179,9 +183,11 @@ async function relay(req, res, tok, rest) {
   try {
     up = await fetch(target, { headers, redirect: 'follow', signal: ctrl.signal });
   } catch (e) {
+    if (e.name !== 'AbortError') log('stream', `unreachable ${hostOf(target)}: ${(e.cause && e.cause.code) || e.message}`);
     if (!res.headersSent) send(res, 502, `Stream server unreachable: ${(e.cause && e.cause.code) || e.message}`, cors);
     return;
   }
+  if (!up.ok) log('stream', `HTTP ${up.status} from ${hostOf(target)} (${up.headers.get('content-type') || 'no type'})`);
   const ct = up.headers.get('content-type') || '';
   const finalUrl = up.url || target;
   const looksM3u8 = /mpegurl/i.test(ct) || /\.m3u8?(\?|$)/i.test(new URL(finalUrl).pathname);
@@ -233,6 +239,7 @@ function startCast(tok) {
   let err = '';
   proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
   proc.on('error', () => {});
+  proc.on('exit', (code) => { if (code) log('cast', `ffmpeg stopped (${code}): ${err.trim().split('\n').pop() || ''}`); });
   c = { proc, dir, used: Date.now(), live, err: () => err };
   casts.set(tok, c);
   return c;
@@ -351,6 +358,7 @@ async function api(req, res, url) {
       if (req.method !== 'POST') break;
       const { kind, cmd, episode } = await readJson(req);
       const link = kind === 'live' ? await c.liveLink(cmd) : await c.vodLink(cmd, episode);
+      log('play', `${kind} -> ${hostOf(link)} (${streamType(link) || 'unknown type'})`);
       if (!/^https?:\/\//i.test(link)) throw Object.assign(new Error(`The portal sent a link this app can't play: ${link.slice(0, 120)}`), { status: 502 });
       const tok = registerStream(link, c.playbackHeaders());
       streams.get(tok).live = kind === 'live';
@@ -409,6 +417,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     return serveStatic(req, res, url);
   } catch (e) {
+    log('error', `${url.pathname.startsWith('/api/') ? url.pathname : 'request'}: ${String(e.message || e).split('\n')[0].replace(/([0-9A-F]{2}:){5}[0-9A-F]{2}/gi, 'MAC')}`);
     if (res.headersSent) return res.destroy();
     send(res, errorStatus(e), { error: e.message || String(e), refused: e instanceof PortalRefused });
   }

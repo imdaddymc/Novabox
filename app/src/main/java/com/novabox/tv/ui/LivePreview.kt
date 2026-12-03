@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +39,7 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.novabox.tv.data.AppGraph
 import com.novabox.tv.data.Channel
+import com.novabox.tv.data.PlayRequest
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -70,6 +72,77 @@ object PreviewPlayer {
     fun stop() {
         player?.release()
         player = null
+    }
+}
+
+/**
+ * The channel that keeps playing after Back from the full-screen live player, so the viewer can
+ * look for another channel without losing the one on. Only the Live tab takes it ([accepting]);
+ * it stops when another channel is picked, the Live tab is left or the app goes to the background.
+ * OK on the same channel takes the player back to full screen without re-tuning.
+ */
+object LiveHandoff {
+    /** The channel still playing and its player (the full player's own, sound and all). */
+    var watching by mutableStateOf<Pair<Channel, ExoPlayer>?>(null)
+        private set
+
+    /** True while the Live tab is on screen. */
+    var accepting = false
+
+    /** Called by the full player as it closes; false means it should release the player itself. */
+    fun offer(channel: Channel, player: ExoPlayer): Boolean {
+        if (!accepting) return false
+        watching?.second?.takeIf { it !== player }?.release()
+        watching = channel to player
+        return true
+    }
+
+    /** The player still showing [channelId], handed back to the full player; null if it's another channel. */
+    fun take(channelId: String?): ExoPlayer? {
+        val w = watching ?: return null
+        if (w.first.id != channelId) { stop(); return null }
+        watching = null
+        return w.second
+    }
+
+    /** True if [req] is the channel still playing, which the full player will take over. */
+    fun keepsPlayingFor(req: PlayRequest): Boolean =
+        req is PlayRequest.Live && !req.direct && req.channels.getOrNull(req.index)?.id == watching?.first?.id && watching != null
+
+    fun stop() {
+        watching?.second?.release()
+        watching = null
+    }
+}
+
+/** The channel kept playing after Back from the full player, with what it is. */
+@OptIn(UnstableApi::class)
+@Composable
+fun NowPlayingBox(channel: Channel, player: ExoPlayer, modifier: Modifier = Modifier, compact: Boolean = false) {
+    Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx).inflate(com.novabox.tv.R.layout.player_texture, null) as PlayerView).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    isFocusable = false
+                    // It has sound: no screensaver over it.
+                    keepScreenOn = true
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+            onRelease = { it.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Text(
+            if (compact) channel.name else "Now playing · ${channel.name}",
+            fontSize = if (compact) 11.sp else 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                .background(androidx.compose.ui.graphics.Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+        )
     }
 }
 

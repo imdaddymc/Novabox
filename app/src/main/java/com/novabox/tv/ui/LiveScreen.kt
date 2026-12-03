@@ -58,6 +58,14 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     // The preview's stream is let go first: many portals allow only one stream per box.
     val play: (PlayRequest) -> Unit = { r -> PreviewPlayer.stop(); onPlay(r) }
     val preview = remember { AppGraph.settings.livePreview }
+    // Back from the full player leaves its channel playing here (see LiveHandoff) until another
+    // channel is picked, the Live tab is left or the app goes to the background.
+    val watching = LiveHandoff.watching
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        LiveHandoff.accepting = true
+        onDispose { LiveHandoff.accepting = false; LiveHandoff.stop() }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { LiveHandoff.stop() }
     // The categories column narrows once a category is chosen and the focus moves on to the channels.
     var inCategories by remember { mutableStateOf(true) }
     // The preview plays only while the viewer is on the channels or their details, not on the tabs.
@@ -86,7 +94,7 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             runCatching { guideEntry.requestFocus() }.isSuccess
         }) {
             SectionTitle("CATEGORIES")
-            LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false).categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                 item {
                     GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null, Modifier.categoryItem(cf, 0, vm.selectedGenre == null), onOpen = { entry.enter(null) }) { vm.selectedGenre = null }
                 }
@@ -102,6 +110,10 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     val count = remember(g.id, vm.channels) { vm.channels.count { it.genreId == g.id } }
                     if (count > 0) GenreItem(g.title, count.takeIf { inCategories }, vm.selectedGenre == g.id, Modifier.categoryItem(cf, pre + i, vm.selectedGenre == g.id), onOpen = { entry.enter(g.id) }) { vm.selectedGenre = g.id }
                 }
+            }
+            // The guide has no details panel: the channel still on plays under the categories.
+            if (watching != null && vm.selectedGenre == AppViewModel.GUIDE) {
+                NowPlayingBox(watching.first, watching.second, Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), compact = true)
             }
         }
 
@@ -155,9 +167,9 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         }
 
         // Info / EPG panel
-        Column(Modifier.width(if (preview) 380.dp else 330.dp).fillMaxHeight().padding(top = 26.dp)) {
+        Column(Modifier.width(if (preview || watching != null) 380.dp else 330.dp).fillMaxHeight().padding(top = 26.dp)) {
             val c = focused ?: list.firstOrNull()
-            if (c != null) ChannelInfo(vm, c, favs.any { it.id == c.id }, preview, previewActive = inChannels && !inCategories,
+            if (c != null) ChannelInfo(vm, c, favs.any { it.id == c.id }, preview, previewActive = inChannels && !inCategories, watching = watching,
                 onRemoveRecent = if (vm.selectedGenre == AppViewModel.RECENT) ({ AppGraph.recent.remove(c.id); focused = null; vm.showToast("Removed from Recent") }) else null) {
                 play(PlayRequest.Live(list, list.indexOf(c).coerceAtLeast(0)))
             }
@@ -176,13 +188,18 @@ private fun GenreItem(title: String, count: Int?, selected: Boolean, modifier: M
 }
 
 @Composable
-private fun ChannelInfo(vm: AppViewModel, c: Channel, isFav: Boolean, preview: Boolean, previewActive: Boolean, onRemoveRecent: (() -> Unit)? = null, onWatch: () -> Unit) {
+private fun ChannelInfo(vm: AppViewModel, c: Channel, isFav: Boolean, previewOn: Boolean, previewActive: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null, onRemoveRecent: (() -> Unit)? = null, onWatch: () -> Unit) {
     val fmt = rememberTimeFormat(showAmPm = false)
     LaunchedEffect(c.id) { vm.loadEpg(c) }
+    val preview = previewOn || watching != null
     Column(
         Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(if (preview) 16.dp else 22.dp)
     ) {
-        if (preview) {
+        if (watching != null) {
+            // The channel left playing stays on while browsing; OK on a channel switches.
+            NowPlayingBox(watching.first, watching.second)
+            Spacer(Modifier.height(12.dp))
+        } else if (preview) {
             LivePreview(c, previewActive)
             Spacer(Modifier.height(12.dp))
         }
@@ -196,7 +213,7 @@ private fun ChannelInfo(vm: AppViewModel, c: Channel, isFav: Boolean, preview: B
         }
         Spacer(Modifier.height(if (preview) 12.dp else 18.dp))
         Row(horizontalArrangement = RowGap) {
-            NovaButton("Watch", onWatch, icon = Icons.Filled.PlayArrow, primary = true)
+            NovaButton(if (watching?.first?.id == c.id) "Full screen" else "Watch", onWatch, icon = Icons.Filled.PlayArrow, primary = true)
             NovaButton(
                 if (isFav) "Remove" else "Favourite",
                 { AppGraph.favorites.toggle(c) },

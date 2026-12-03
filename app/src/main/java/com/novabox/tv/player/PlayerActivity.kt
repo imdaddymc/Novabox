@@ -211,7 +211,7 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(headers - "User-Agent")
         val buffer = AppGraph.settings.bufferSeconds * 1000
         // The decoded sound also goes past the intro/credits listener (see SkipTap).
-        val renderers = object : DefaultRenderersFactory(this) {
+        val renderers = object : DefaultRenderersFactory(applicationContext) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
@@ -219,7 +219,12 @@ class PlayerActivity : ComponentActivity() {
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(skipTap)))
                     .build()
         }
-        player = ExoPlayer.Builder(this, renderers)
+        // OK on the channel left playing behind the Live tab takes its player back, without re-tuning.
+        val adopted = (req as? PlayRequest.Live)?.takeIf { !it.direct }?.let { com.novabox.tv.ui.LiveHandoff.take(it.channels.getOrNull(it.index)?.id) }
+        if (adopted != null) adoptedChannelId = req.let { it as PlayRequest.Live }.channels[req.index].id
+        else com.novabox.tv.ui.LiveHandoff.stop()
+        // The application context: a live player can outlive this screen (see LiveHandoff).
+        player = adopted ?: ExoPlayer.Builder(applicationContext, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setLoadControl(
                 DefaultLoadControl.Builder()
@@ -233,9 +238,9 @@ class PlayerActivity : ComponentActivity() {
             .buildUpon().setForceHighestSupportedBitrate(settings.bestQuality)
             .apply { maxVideoSize(AppGraph.client?.profile?.resolution)?.let { (w, h) -> setMaxVideoSize(w, h) } }
             .build()
-        if (settings.sharpen) player.setVideoEffects(listOf(SharpenEffect()))
+        if (settings.sharpen && adopted == null) player.setVideoEffects(listOf(SharpenEffect()))
         hdrSurface = settings.hdrOutput && displaySupportsHdr(this)
-        player.addListener(object : Player.Listener {
+        mainListener = object : Player.Listener {
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) skipTap.anchorMs = new.positionMs
             }
@@ -251,7 +256,8 @@ class PlayerActivity : ComponentActivity() {
                     player.prepare()
                 }
             }
-        })
+        }
+        player.addListener(mainListener!!)
         sharpenOn = settings.sharpen
         vodReq = req as? PlayRequest.Vod
 
@@ -270,6 +276,24 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private var sharpenOn = false
+    private var mainListener: Player.Listener? = null
+    /** The live channel on screen, kept playing behind the Live tab after Back. */
+    private var liveChannel: com.novabox.tv.data.Channel? = null
+    /** Set when the player was taken over still playing this channel: the first tune is skipped. */
+    private var adoptedChannelId: String? = null
+    /** The player went on playing in the Live tab: this screen mustn't pause or release it. */
+    private var handedOff = false
+
+    override fun onPause() {
+        super.onPause()
+        // Back from live TV: the channel keeps playing in the Live tab while another is chosen.
+        val c = liveChannel
+        if (isFinishing && c != null && ::player.isInitialized && player.playerError == null && player.playbackState != Player.STATE_IDLE) {
+            mainListener?.let { player.removeListener(it) }
+            handedOff = com.novabox.tv.ui.LiveHandoff.offer(c, player)
+            if (!handedOff) mainListener?.let { player.addListener(it) }
+        }
+    }
     /** Hears episodes' intros and credits (see [SkipTap]). */
     private val skipTap = SkipTap()
     /** Films use a SurfaceView instead of a TextureView so HDR reaches the TV. */
@@ -316,17 +340,17 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
-        if (::player.isInitialized) player.pause()
+        if (::player.isInitialized && !handedOff) player.pause()
     }
 
     override fun onStart() {
         super.onStart()
-        if (::player.isInitialized && player.mediaItemCount > 0) player.play()
+        if (::player.isInitialized && !handedOff && player.mediaItemCount > 0) player.play()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (::player.isInitialized) player.release()
+        if (::player.isInitialized && !handedOff) player.release()
     }
 
     @Composable
@@ -881,13 +905,14 @@ class PlayerActivity : ComponentActivity() {
                 status = null
                 return@LaunchedEffect
             }
+            liveChannel = c
             AppGraph.settings.lastChannelId = c.id
             val before = AppGraph.recent.channels.value.firstOrNull()
             if (before != null && before.id != c.id) lastChannel = before
             AppGraph.recent.add(c)
             try {
                 val client = AppGraph.client ?: error("Not connected")
-                play(client.liveLink(c))
+                if (adoptedChannelId == c.id) adoptedChannelId = null else play(client.liveLink(c))
                 status = null
                 epg = runCatching { client.shortEpg(c.id, 3) }.getOrDefault(emptyList())
             } catch (e: Exception) {

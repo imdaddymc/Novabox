@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "1.7.0",
-  "notes": "Sync and backup: Settings → Sync and backup gives you a short code. Enter it on Lodestar Web or another TV and your favourites, watchlist, Continue watching, profiles and settings stay the same everywhere. On a new TV, choose Restore from a sync code to get everything back.",
+  "versionCode": 30,
+  "versionName": "1.7.1",
+  "notes": "Live TV: press Back while watching and the channel keeps playing in the panel beside the list while you pick another. OK on a new channel switches to it, OK on the same one goes back to full screen. Leaving the Live tab stops it.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

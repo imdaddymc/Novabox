@@ -12,3 +12,6 @@ services:
         sync: false
       - key: LODESTAR_SECRET
         generateValue: true
+      # Optional: a GitHub token with the "gist" scope, so sync codes survive restarts (see web/README.md).
+      - key: SYNC_GIST_TOKEN
+        sync: false

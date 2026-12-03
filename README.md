@@ -33,6 +33,11 @@ the red, green, yellow or blue buttons.
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
 - Favourites (♥) for channels, films and series, and a separate **Watchlist** for films and series to watch later, saved on the device for each profile
 - **Episode descriptions** on a series page: move along the episodes and the one you're on shows its title and plot underneath. The portal's own text is used first; what it leaves out is looked up on TVmaze (free, no account) by show, season and episode, and kept on the TV for a week
+- **Sync and backup** (Settings → Sync and backup): one short code, like `K7QM-2XRA`, keeps favourites, the
+  watchlist, Continue watching (where you stopped in each film and episode), portal profiles and settings the same
+  on this TV, on [Lodestar Web](web/) and on other TVs. Changes go across within a minute. The code is also your
+  backup: on a new TV or after a reinstall, choose **Restore from a sync code** on the first screen and everything
+  comes back. The codes are kept by your Lodestar Web server (see [Sync and backup](web/README.md#sync-and-backup))
 - Search across channels, films and series
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.
@@ -153,6 +158,10 @@ else. If yours checks the serial number, device ID or signature, enter those in 
 
 No portal yet? Choose **Skip and watch Free TV**.
 
+Had Lodestar before, or use Lodestar Web? Choose **Restore from a sync code** and enter the code from
+Settings → Sync and backup on the other TV or in the browser: profiles, favourites, watchlist, Continue watching
+and settings come back.
+
 ## Updating
 
 From version 1.1.0 on, use **Settings → App updates → Check for updates**. The first time, Android asks
@@ -169,6 +178,7 @@ Requirements: JDK 17 or newer and the Android SDK (platform 35, build-tools 35).
 ```
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+# LODESTAR_SYNC_SERVER=https://your-lodestar-web  sets the server offered for sync codes
 ./gradlew testDebugUnitTest    # portal protocol tests against a mock portal
 ```
 
@@ -176,6 +186,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 - `data/StalkerClient.kt`: portal protocol (handshake, profile, channels, EPG, VOD, series, stream links, keep-alive)
 - `data/Stores.kt`: profiles, favourites, watchlist and settings
+- `data/Sync.kt`: sync and backup codes, shared with Lodestar Web (`web/lib/sync.js` keeps and merges them)
 - `data/FreeTv.kt`: Free TV country lists
 - `data/Updater.kt`: in-app updates from `release/version.json`
 - `data/Logos.kt`: channel logos by name from `release/logos.tsv.gz` (rebuild it with `tools/build_logos.py`)

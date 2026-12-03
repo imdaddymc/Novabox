@@ -93,6 +93,8 @@ fun SettingsScreen(vm: AppViewModel) {
             Modifier.width(360.dp).fillMaxHeight().background(Palette.bg2, RoundedCornerShape(16.dp))
                 .verticalScroll(rememberScrollState()).padding(22.dp)
         ) {
+            SyncSection(vm)
+            Spacer(Modifier.height(20.dp))
             SectionTitle("ACCOUNT")
             val acc = vm.account
             if (acc == null) Text("No account details from this portal", color = Palette.muted, fontSize = 14.sp)
@@ -156,6 +158,59 @@ fun SettingsScreen(vm: AppViewModel) {
             vm.deleteProfile(p); confirmDelete = null
             vm.viewModelScope.launch { kotlinx.coroutines.delay(150); runCatching { addFocus.requestFocus() } }
         }, onNo = { confirmDelete = null })
+    }
+}
+
+/**
+ * Settings → Sync and backup. One code keeps favourites, watchlist, Continue watching, profiles and
+ * settings the same here, on Lodestar Web and on other TVs, and brings them back on a new TV.
+ */
+@Composable
+private fun SyncSection(vm: AppViewModel) {
+    val s by AppGraph.sync.status.collectAsState()
+    var typing by remember { mutableStateOf<String?>(null) } // "code" or "server"
+    var text by remember { mutableStateOf("") }
+    SectionTitle("SYNC AND BACKUP")
+    if (s.code.isEmpty()) {
+        Text("Keep favourites, watchlist, Continue watching, profiles and settings the same on this TV, Lodestar Web and other TVs. The code is your backup too: enter it on a new TV to get everything back.", fontSize = 13.sp, color = Palette.muted)
+        Spacer(Modifier.height(10.dp))
+        NovaButton("Turn on sync", { if (s.server.isEmpty()) { text = ""; typing = "server+new" } else vm.syncStart(null) }, icon = Icons.Filled.Refresh, primary = true)
+        Spacer(Modifier.height(8.dp))
+        NovaButton("Enter a code", { text = ""; typing = if (s.server.isEmpty()) "server+code" else "code" }, icon = Icons.Filled.Edit)
+    } else {
+        Text(com.novabox.tv.data.SyncFormat.format(s.code), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Palette.accent, letterSpacing = 3.sp)
+        val line = when {
+            s.busy -> "Syncing…"
+            s.error != null -> s.error.orEmpty()
+            s.lastSync > 0 -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS) + ". Enter this code on Lodestar Web (Settings) or another TV."
+            else -> "Enter this code on Lodestar Web (Settings) or another TV."
+        }
+        Text(line, fontSize = 13.sp, color = if (s.error != null && !s.busy) Palette.danger else Palette.muted, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+        NovaButton(if (s.busy) "Syncing…" else "Sync now", { if (!s.busy) vm.syncNow() }, icon = Icons.Filled.Refresh)
+        Spacer(Modifier.height(8.dp))
+        NovaButton("Turn off sync", { vm.syncStop() }, icon = Icons.Filled.Close)
+    }
+    Spacer(Modifier.height(8.dp))
+    NovaButton("Server: " + s.server.removePrefix("https://").removePrefix("http://").ifEmpty { "not set" }, { text = s.server; typing = "server" }, icon = Icons.Filled.Build)
+    Text("The Lodestar Web address that keeps the codes.", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
+
+    typing?.let { what ->
+        val server = what.startsWith("server")
+        androidx.compose.runtime.key(what) { TextInputDialog(
+            if (server) "Lodestar Web address, like lodestar.onrender.com" else "Sync code (8 letters and numbers)", text,
+            onValue = { text = it },
+            onDismiss = {
+                typing = null
+                val v = text.trim()
+                if (v.isNotEmpty()) when (what) {
+                    "server" -> AppGraph.sync.setServer(v)
+                    "server+new" -> { AppGraph.sync.setServer(v); vm.syncStart(null) }
+                    "server+code" -> { AppGraph.sync.setServer(v); text = ""; typing = "code" }
+                    "code" -> vm.syncStart(v)
+                }
+            },
+            keyboardType = if (server) KeyboardType.Uri else KeyboardType.Ascii,
+        ) }
     }
 }
 
@@ -377,6 +432,10 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
     var p by remember { mutableStateOf(initial ?: Profile(name = "My portal")) }
     var editing by remember { mutableStateOf<Field?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var restoreStep by remember { mutableStateOf<String?>(null) }
+    var restoreText by remember { mutableStateOf("") }
+    var restoreNote by remember { mutableStateOf<String?>(null) }
+    var restoring by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
@@ -407,6 +466,8 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
                     NovaButton("Cancel", { vm.pop() })
                 } else {
                     NovaButton("Skip and watch Free TV", { vm.openFreeTvOnly() })
+                    NovaButton("Restore from a sync code", { restoreStep = if (AppGraph.sync.server.isEmpty()) "server" else "code"; restoreText = "" }, icon = Icons.Filled.Refresh)
+                    restoreNote?.let { Text(it, color = if (restoring) Palette.muted else Palette.danger, fontSize = 14.sp) }
                 }
             }
         }
@@ -441,6 +502,25 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
             }
         }
     }
+
+    restoreStep?.let { step -> androidx.compose.runtime.key(step) {
+        TextInputDialog(
+            if (step == "server") "Lodestar Web address, like lodestar.onrender.com" else "Sync code from Lodestar Web or your other TV", restoreText,
+            onValue = { restoreText = it },
+            onDismiss = {
+                restoreStep = null
+                val v = restoreText.trim()
+                if (v.isNotEmpty()) {
+                    if (step == "server") { AppGraph.sync.setServer(v); restoreText = ""; restoreStep = "code" }
+                    else {
+                        restoring = true; restoreNote = "Restoring… a free server can take a minute to wake up."
+                        vm.restoreFromCode(v) { err -> restoring = false; restoreNote = err }
+                    }
+                }
+            },
+            keyboardType = if (step == "server") KeyboardType.Uri else KeyboardType.Ascii,
+        )
+    } }
 
     editing?.let { f ->
         TextInputDialog(

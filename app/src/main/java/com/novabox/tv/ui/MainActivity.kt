@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     /** Corner cards wait while the player (or anything else) covers the app. */
     private var resumed by androidx.compose.runtime.mutableStateOf(false)
 
-    override fun onResume() { super.onResume(); resumed = true }
+    override fun onResume() { super.onResume(); resumed = true; AppGraph.sync.onAppResumed() }
     override fun onPause() { resumed = false; super.onPause() }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =

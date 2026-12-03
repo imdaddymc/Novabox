@@ -85,6 +85,8 @@ class WatchStore(context: Context) {
         if (profileId.isNotEmpty()) write(profileId, all.filterNot { it.key.startsWith("d:") })
     }
 
+    fun reload() = switchProfile(profileId)
+
     fun get(key: String): WatchEntry? = _entries.value[key]
 
     /** Called once when a film ("m:" key) first counts as watched. */
@@ -118,7 +120,9 @@ class WatchStore(context: Context) {
     fun dismiss(key: String) {
         val e = _entries.value[key] ?: return
         val same = _entries.value.values.filter { it.key == key || (e.item != null && it.item?.id == e.item.id && it.inProgress) }
-        _entries.value = _entries.value + same.associate { it.key to it.copy(positionMs = 0) }
+        // A new time, so the change wins when synced.
+        val now = System.currentTimeMillis()
+        _entries.value = _entries.value + same.associate { it.key to it.copy(positionMs = 0, updatedAt = now) }
         persist()
     }
 

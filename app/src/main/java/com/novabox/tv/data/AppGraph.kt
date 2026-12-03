@@ -20,6 +20,8 @@ object AppGraph {
         private set
     lateinit var freeCheck: FreeTvCheck
         private set
+    lateinit var sync: SyncManager
+        private set
 
     lateinit var appContext: Context
         private set
@@ -54,7 +56,16 @@ object AppGraph {
         freeCheck = FreeTvCheck(app)
         // Real-Debrid progress is kept outside any profile, so it is there in Free-TV-only mode too.
         watch.switchProfile("")
+        sync = SyncManager(app, com.novabox.tv.BuildConfig.SYNC_SERVER)
         initialised = true
+    }
+
+    /** Tests only: lets [init] run again with a fresh context. */
+    internal fun resetForTests() { initialised = false }
+
+    /** After a sync wrote new lists: show them. */
+    fun reloadStores() {
+        favorites.reload(); watchlist.reload(); watch.reload()
     }
 }
 

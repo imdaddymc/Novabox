@@ -418,3 +418,8 @@ html.tablet .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
   html.mobile #topbar { padding-top: 6px; padding-bottom: 6px; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
   html.mobile main { padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
 }
+
+/* ---------------------------------------------------------------- sync and backup */
+.sync-code { font: 700 clamp(30px, 6vw, 42px)/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent, #7aa2ff); margin: 14px 0 6px; user-select: all; }
+.sync-join .two { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.sync-join input { text-transform: uppercase; letter-spacing: .08em; }

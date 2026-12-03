@@ -60,7 +60,7 @@ function toast(msg, ms = 2600) {
 // ================================================================ storage
 const store = {
   get(k, d) { try { const v = localStorage.getItem('lodestar.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('lodestar.' + k, JSON.stringify(v)); } catch {} },
+  set(k, v) { try { localStorage.setItem('lodestar.' + k, JSON.stringify(v)); } catch {} if (/^(favs|watchlist|progress|profiles|settings)\b/.test(k)) Sync.soon(); },
 };
 const settings = Object.assign({ castMode: 'server', castBase: '', livePreview: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
@@ -128,7 +128,234 @@ const progress = {
     store.set(pkey('progress'), all);
   },
   remove(key) { const all = this.all(); delete all[key]; store.set(pkey('progress'), all); },
-  watched(e) { return e && e.dur > 0 && e.pos / e.dur > 0.92; },
+  // Taken out of Continue watching, keeping whether it was watched (a delete would come back with the next sync).
+  dismiss(key) {
+    const all = this.all(), e = all[key];
+    if (!e) return;
+    // A show leaves the list with all its part-watched episodes, as on the TV.
+    for (const [k, x] of Object.entries(all)) if (k === key || (key.startsWith('e:') && x.item && e.item && x.item.id === e.item.id && x.pos >= 30)) all[k] = { ...x, pos: 0, at: Date.now() };
+    store.set(pkey('progress'), all);
+  },
+  watched(e) { return !!e && (e.watched || (e.dur > 0 && e.pos / e.dur > 0.92)); },
+};
+// Films and series to watch later, newest first. Separate from favourites, like on the TV.
+const watchlist = {
+  all() { return store.get(pkey('watchlist'), []); },
+  has(it) { return this.all().some((x) => x.id === it.id && x.kind === it.kind); },
+  toggle(it) {
+    const on = !this.has(it);
+    store.set(pkey('watchlist'), on ? [it, ...this.all()] : this.all().filter((x) => !(x.id === it.id && x.kind === it.kind)));
+    toast(on ? `Added ${it.name} to your watchlist` : `Took ${it.name} off your watchlist`);
+    return on;
+  },
+};
+
+// ================================================================ sync and backup
+// The same favourites, watchlist, Continue watching, profiles and settings as Lodestar on the TV,
+// kept under a short code on this server (see lib/sync.js). Each device sends what it has and gets
+// back the merged copy; what changed since the last sync is spotted by comparing with a snapshot.
+const PROFILE_FIELDS = ['name', 'portalUrl', 'mac', 'stbModel', 'serial', 'deviceId', 'deviceId2', 'signature', 'login', 'password', 'timezone', 'language', 'userAgent', 'firmware', 'imageVersion', 'hwVersion', 'resolution'];
+const WEB_SETTINGS = ['castMode', 'castBase', 'livePreview'];
+function profileKey(p) {
+  let host;
+  try { host = new URL(/^https?:\/\//i.test(p.portalUrl) ? p.portalUrl.trim() : 'http://' + String(p.portalUrl).trim()).host.toLowerCase(); }
+  catch { host = String(p.portalUrl || '').trim().toLowerCase(); }
+  return `${host}|${normalizeMac(p.mac || '')}`;
+}
+const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const profileData = (p) => Object.fromEntries(PROFILE_FIELDS.map((f) => [f, String(p[f] ?? '')]));
+const idsHash = (items) => hashOf(items.map((x) => `${String(x.kind || '').toLowerCase()}:${x.id}`).join(','));
+const kindLower = (it) => it && ({ ...it, kind: String(it.kind || 'movie').toLowerCase(), ...(it.source ? { source: String(it.source).toLowerCase() } : {}) });
+
+const Sync = {
+  state: Object.assign({ code: '', last: 0, error: '', storage: '', snap: { profiles: {}, lists: {}, settings: null } }, store.get('sync', {})),
+  timer: null, running: null, applying: false, lastRun: 0,
+  save() { try { localStorage.setItem('lodestar.sync', JSON.stringify(this.state)); } catch {} },
+  get on() { return !!this.state.code; },
+
+  /** Everything this browser has, in the shared format. */
+  buildDoc() {
+    const snap = this.state.snap, now = Date.now();
+    const doc = { v: 1, profiles: {}, lists: {}, progress: {}, settings: {} };
+    const seen = new Set();
+    for (const p of profiles) {
+      const k = profileKey(p);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const data = profileData(p), h = hashOf(JSON.stringify(data)), was = snap.profiles[k];
+      doc.profiles[k] = { at: was && was.h === h ? was.at : now, data };
+      const get = (name) => store.get(`${name}.${p.id}`, null);
+      const f = get('favs') || { ch: {}, vod: {} };
+      const lists = {
+        favCh: Object.values(f.ch || {}).sort((a, b) => (a.favAt || 0) - (b.favAt || 0)),
+        favVod: Object.values(f.vod || {}).sort((a, b) => (a.favAt || 0) - (b.favAt || 0)).map(kindLower),
+        watchlist: (get('watchlist') || []).map(kindLower),
+      };
+      doc.lists[k] = {};
+      for (const [name, items] of Object.entries(lists)) {
+        const s = (snap.lists[k] || {})[name], h2 = idsHash(items);
+        // Never synced: add to what the code has rather than replace it.
+        doc.lists[k][name] = s ? { at: s.h === h2 ? s.at : now, items } : { at: items.length ? now : 0, items, join: true };
+      }
+      const prog = get('progress') || {};
+      doc.progress[k] = {};
+      for (const [key, e] of Object.entries(prog)) {
+        if (!e || !e.item) continue;
+        doc.progress[k][key] = {
+          at: e.at || 0, pos: e.pos || 0, dur: e.dur || 0, watched: progress.watched(e),
+          title: e.item.name, poster: e.item.poster || '', item: kindLower(e.item),
+          subtitle: e.season ? `${e.season.name} · Episode ${e.ep.n}` : '',
+          ...(e.cmd ? { cmd: e.cmd } : {}), ...(e.episode != null ? { episode: e.episode } : {}),
+          ...(e.season ? { season: e.season, ep: e.ep } : {}),
+        };
+      }
+    }
+    for (const [k, was] of Object.entries(snap.profiles)) if (!seen.has(k) && !was.del) doc.profiles[k] = { at: now, del: true };
+    const values = Object.fromEntries(WEB_SETTINGS.map((x) => [x, settings[x]]));
+    const sh = hashOf(JSON.stringify(values));
+    doc.settings.web = { at: snap.settings ? (snap.settings.h === sh ? snap.settings.at : now) : 0, values };
+    return doc;
+  },
+
+  /** Makes this browser match the merged copy, then remembers it as the snapshot. */
+  applyDoc(doc) {
+    this.applying = true;
+    try {
+      const snap = { profiles: {}, lists: {}, settings: null };
+      let changedProfiles = false;
+      for (const [k, e] of Object.entries(doc.profiles || {})) {
+        const local = profiles.find((p) => profileKey(p) === k);
+        if (e.del) {
+          if (local && local.id !== activeId) { profiles = profiles.filter((p) => p !== local); changedProfiles = true; }
+          if (!local || local.id !== activeId) { snap.profiles[k] = { at: e.at, del: true }; continue; }
+          snap.profiles[k] = { at: 0, h: '' };
+          continue;
+        }
+        const data = profileData(e.data || {});
+        if (!local) { profiles.push({ ...data, id: uid() }); changedProfiles = true; }
+        else if (JSON.stringify(profileData(local)) !== JSON.stringify(data)) { Object.assign(local, data); changedProfiles = true; }
+        snap.profiles[k] = { at: e.at, h: hashOf(JSON.stringify(data)) };
+      }
+      if (changedProfiles) {
+        if (!active() && profiles.length) activeId = profiles[0].id;
+        store.set('profiles', profiles); store.set('active', activeId); syncCookie();
+      }
+      for (const p of profiles) {
+        const k = profileKey(p), L = (doc.lists || {})[k] || {};
+        snap.lists[k] = {};
+        const f = store.get(`favs.${p.id}`, { ch: {}, vod: {} });
+        if (L.favCh) f.ch = Object.fromEntries(L.favCh.items.map((c, i) => [c.id, { ...c, favAt: c.favAt || i + 1 }]));
+        if (L.favVod) f.vod = Object.fromEntries(L.favVod.items.map((v, i) => [v.id, { ...kindLower(v), favAt: v.favAt || i + 1 }]));
+        if (L.favCh || L.favVod) store.set(`favs.${p.id}`, f);
+        if (L.watchlist) store.set(`watchlist.${p.id}`, L.watchlist.items.map(kindLower));
+        for (const name of ['favCh', 'favVod', 'watchlist']) if (L[name]) snap.lists[k][name] = { at: L[name].at, h: idsHash(L[name].items) };
+        const remote = (doc.progress || {})[k];
+        if (remote) {
+          const mine = store.get(`progress.${p.id}`, {});
+          for (const [key, e] of Object.entries(remote)) {
+            if (mine[key] && (mine[key].at || 0) > (e.at || 0)) continue;
+            if (!e.item) continue;
+            const [, , sid, n] = key.split(':');
+            mine[key] = {
+              item: kindLower(e.item), pos: e.pos || 0, dur: e.dur || 0, at: e.at || 0, watched: !!e.watched,
+              ...(e.cmd ? { cmd: e.cmd } : {}), ...(e.episode != null ? { episode: e.episode } : {}),
+              ...(key.startsWith('e:') ? { season: e.season || { id: sid, name: (e.subtitle || '').split(' · ')[0] || 'Season' }, ep: e.ep || { n: Number(n) } } : {}),
+            };
+          }
+          store.set(`progress.${p.id}`, mine);
+        }
+      }
+      const ws = (doc.settings || {}).web;
+      if (ws && ws.values && ws.at) { for (const x of WEB_SETTINGS) if (x in ws.values) settings[x] = ws.values[x]; saveSettings(); }
+      const values = Object.fromEntries(WEB_SETTINGS.map((x) => [x, settings[x]]));
+      snap.settings = { at: ws ? ws.at : 0, h: hashOf(JSON.stringify(values)) };
+      this.state.snap = snap;
+      this.save();
+    } finally { this.applying = false; }
+  },
+
+  /** Sends this browser's copy and takes the merged one back. */
+  async run({ mustExist = false } = {}) {
+    if (!this.on) return;
+    if (this.running) return this.running;
+    clearTimeout(this.timer); this.timer = null;
+    this.running = (async () => {
+      const code = this.state.code;
+      try {
+        const r = await fetch(`/api/sync/${code}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: this.buildDoc(), mustExist }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || `Sync failed (${r.status})`);
+        if (this.state.code !== code) return;
+        const before = JSON.stringify([profiles.length, activeId]);
+        const mineNow = () => ['favs', 'watchlist', 'progress'].map((k) => localStorage.getItem('lodestar.' + pkey(k))).join('|');
+        const had = mineNow();
+        this.applyDoc(d.doc);
+        const changed = had !== mineNow();
+        Object.assign(this.state, { last: Date.now(), error: '', storage: d.storage || '' });
+        this.save();
+        this.lastRun = Date.now();
+        if (JSON.stringify([profiles.length, activeId]) !== before) this.onProfiles();
+        else if (changed) this.redraw();
+        drawSyncBox();
+      } catch (e) {
+        this.state.error = e.message === 'Failed to fetch' ? 'The server can\'t be reached.' : e.message;
+        this.save();
+        drawSyncBox();
+        throw e;
+      } finally { this.running = null; }
+    })();
+    return this.running;
+  },
+
+  /** A change was saved: sync a little later, at most every 30 seconds. */
+  soon() {
+    if (!this.on || this.applying || this.timer) return;
+    const wait = Math.max(4000, this.lastRun + 30e3 - Date.now());
+    this.timer = setTimeout(() => { this.timer = null; this.run().catch(() => {}); }, wait);
+  },
+
+  /** Starts syncing under [code] (a new one when empty). */
+  async start(code, { mustExist = false } = {}) {
+    const c = code ? LodestarSync.normalizeCode(code) : LodestarSync.newCode();
+    if (!c) throw new Error('A sync code has 8 letters and numbers, like K7QM-2XRA.');
+    this.state = { code: c, last: 0, error: '', storage: '', snap: { profiles: {}, lists: {}, settings: null } };
+    try { await this.run({ mustExist }); }
+    catch (e) { if (mustExist) { this.state.code = ''; this.save(); } throw e; }
+  },
+  stop() { this.state = { code: '', last: 0, error: '', storage: '', snap: { profiles: {}, lists: {}, settings: null } }; this.save(); },
+
+  // A backup file is the same document, read in as if from another device.
+  exportFile() {
+    const blob = new Blob([JSON.stringify({ lodestarBackup: 1, at: Date.now(), doc: this.buildDoc() }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `lodestar-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+  importFile(text) {
+    const f = JSON.parse(text);
+    const incoming = f && f.doc;
+    if (!incoming || !incoming.profiles) throw new Error('That isn\'t a Lodestar backup file.');
+    for (const L of Object.values(incoming.lists || {})) for (const x of Object.values(L)) x.join = true;
+    const mine = this.buildDoc();
+    const merged = LodestarSync.merge(mine, incoming);
+    const before = profiles.length;
+    this.applyDoc(merged);
+    // Restored items count as new here, so the next sync passes them on.
+    this.state.snap = { profiles: {}, lists: {}, settings: this.state.snap.settings };
+    this.save();
+    this.run().catch(() => {});
+    return profiles.length - before;
+  },
+
+  onProfiles() {
+    if (!active()) return;
+    resetProfileState();
+    connect().then((ok) => { if (!ok) return; if (/^#\/(profile|$)/.test(location.hash || '#/')) location.hash = '#/live'; else route(); });
+  },
+  // Show what came in, unless the user is busy (playing, or typing in Settings).
+  redraw() { if (/^#\/(movies|series|favourites|details)/.test(location.hash) && $('#player').hidden) route(); },
 };
 
 // ================================================================ server calls
@@ -485,7 +712,7 @@ function continueItems(kind) {
   const out = [];
   const seen = new Set();
   for (const [key, e] of Object.entries(all).sort((a, b) => b[1].at - a[1].at)) {
-    if (!e.item || progress.watched(e) && !e.next) continue;
+    if (!e.item || progress.watched(e) && !e.next || (e.pos || 0) < 30) continue;
     if (kind === 'movie' && key.startsWith('m:')) out.push({ key, e });
     if (kind === 'series' && key.startsWith('e:') && !seen.has(e.item.id)) { seen.add(e.item.id); out.push({ key, e }); }
   }
@@ -498,13 +725,14 @@ async function viewVod(kind, token) {
     <div><div class="label" id="vod-label"></div><div class="grid" id="grid"></div><div class="sentinel" id="sentinel"></div></div></div>`;
   if (!V.cats) V.cats = await api(`vod/categories?kind=${kind}`).then((r) => r.categories);
   if (token !== routeToken) return;
-  const cats = [{ id: '__continue', title: 'Continue watching' }, { id: '', title: 'All' }, ...V.cats];
+  const cats = [{ id: '__continue', title: 'Continue watching' }, { id: '__watch', title: 'Watchlist' }, { id: '', title: 'All' }, ...V.cats];
+  const watchItems = () => watchlist.all().filter((x) => x.kind === kind);
   // Portals without a series module keep their shows in VOD categories: open the first one instead of an empty "All".
   const onlyVodShows = kind === 'series' && V.cats.length && V.cats.every((c) => c.id.startsWith('vod:'));
   if (onlyVodShows) cats.splice(1, 1);
   if (V.cat == null) V.cat = continueItems(kind).length ? '__continue' : onlyVodShows ? V.cats[0].id : '';
   const drawCats = () => {
-    $('#cats').innerHTML = cats.filter((c) => c.id !== '__continue' || continueItems(kind).length).map((c) =>
+    $('#cats').innerHTML = cats.filter((c) => (c.id !== '__continue' || continueItems(kind).length) && (c.id !== '__watch' || watchItems().length || V.cat === '__watch')).map((c) =>
       `<button class="group${V.cat === c.id ? ' on' : ''}" data-c="${esc(c.id)}">${esc(c.title)}</button>`).join('');
     $$('#cats .group').forEach((b) => b.onclick = () => {
       if (V.cat === b.dataset.c) return;
@@ -516,7 +744,7 @@ async function viewVod(kind, token) {
   const isMine = () => token === routeToken;
   async function more() {
     if (V.loading) return V.loading;
-    if (V.done || V.cat === '__continue') return;
+    if (V.done || V.cat === '__continue' || V.cat === '__watch') return;
     const myCat = V.cat;
     const job = (async () => {
       try {
@@ -534,13 +762,13 @@ async function viewVod(kind, token) {
     if (!isMine()) return;
     updateLabel();
     const g = $('#grid');
-    if (g && V.done && !V.items.length && V.cat !== '__continue') g.innerHTML = '<div class="empty">Nothing in this category.</div>';
+    if (g && V.done && !V.items.length && V.cat !== '__continue' && V.cat !== '__watch') g.innerHTML = '<div class="empty">Nothing in this category.</div>';
     // Short pages (shows filtered out of Movies): keep going until the screen is full.
     if (!V.done && g && g.children.length < 12) return more();
   }
   function updateLabel() {
     const c = cats.find((x) => x.id === V.cat);
-    $('#vod-label').textContent = (c ? c.title : '') + (V.cat === '__continue' ? '' : V.total ? ` · ${V.total}` : '');
+    $('#vod-label').textContent = (c ? c.title : '') + (V.cat === '__continue' ? '' : V.cat === '__watch' ? ` · ${watchItems().length}` : V.total ? ` · ${V.total}` : '');
   }
   function appendCards(items, offset) {
     const g = $('#grid');
@@ -561,9 +789,19 @@ async function viewVod(kind, token) {
       $$('.card', g).forEach((b) => {
         const { key, e } = list[Number(b.dataset.i)];
         b.onclick = () => openDetails(e.item);
-        b.oncontextmenu = (ev) => { ev.preventDefault(); progress.remove(key); toast('Removed from Continue watching'); drawGrid(); };
+        b.oncontextmenu = (ev) => { ev.preventDefault(); progress.dismiss(key); toast('Removed from Continue watching'); drawGrid(); };
       });
       g.insertAdjacentHTML('afterend', '');
+      return;
+    }
+    if (V.cat === '__watch') {
+      const list = watchItems();
+      g.innerHTML = list.map((it, i) => cardHtml(it, i)).join('') || '<div class="empty">Your watchlist is empty. Open any title and press Watchlist.</div>';
+      $$('.card', g).forEach((b) => {
+        const it = list[Number(b.dataset.i)];
+        b.onclick = () => openDetails(it);
+        b.oncontextmenu = (ev) => { ev.preventDefault(); watchlist.toggle(it); drawGrid(); };
+      });
       return;
     }
     if (V.items.length) appendCards(V.items, 0);
@@ -605,6 +843,7 @@ async function viewDetails(token) {
                 ${resume ? `<button class="btn" data-a="start">${icon('restart')}Start over</button>` : ''}`
                 : next ? `<button class="btn primary" data-a="next">${icon('play')}${esc(next.label)}</button>` : ''}
               <button class="btn" data-a="fav">${icon(fav ? 'heart' : 'heartOutline').replace('class="i"', `class="i${fav ? ' fav-on' : ''}"`)}Favourite</button>
+              <button class="btn" data-a="wl">${icon(watchlist.has(it) ? 'check' : 'add')}${watchlist.has(it) ? 'On watchlist' : 'Watchlist'}</button>
             </div>
             <p class="desc">${esc(it.description || '')}</p>
             <div class="credits">${it.director ? `<div><b>Director</b> ${esc(it.director)}</div>` : ''}${it.actors ? `<div><b>Cast</b> ${esc(it.actors)}</div>` : ''}</div>
@@ -613,7 +852,8 @@ async function viewDetails(token) {
         </div>
       </div>`;
     $('[data-back]').onclick = () => history.back();
-    $('[data-a=fav]').onclick = () => { favs.toggle('vod', it); draw(); };
+    $('[data-a=fav]').onclick = () => { favs.toggle('vod', it); draw(); $('[data-a=fav]').focus(); };
+    $('[data-a=wl]').onclick = () => { watchlist.toggle(it); draw(); $('[data-a=wl]').focus(); };
     const pb = $('[data-a=play]');
     if (pb) pb.onclick = () => Player.openVod({ item: it, resumeAt: resume ? pr.pos : 0 });
     const sb = $('[data-a=start]');
@@ -733,6 +973,7 @@ async function viewSettings(token) {
         <a class="btn small" href="#/profile/${x.id}">${icon('edit')}Edit</a></div>`).join('')}
       <div style="margin-top:14px"><a class="btn small" href="#/profile/new">${icon('add')}Add profile</a></div>
     </div>
+    <div class="box" id="syncbox"></div>
     <div class="box"><h2>Account</h2><dl class="kv" id="acct"><dt>Loading…</dt><dd></dd></dl></div>
     <div class="box"><h2>Playback and casting</h2>
       <div class="form">
@@ -754,6 +995,7 @@ async function viewSettings(token) {
     </div>
   </div>`;
   $$('[data-use]').forEach((b) => b.onclick = () => switchProfile(b.dataset.use));
+  drawSyncBox();
   $('#s-preview').onchange = (e) => { settings.livePreview = e.target.value === '1'; saveSettings(); };
   $('#s-castmode').onchange = (e) => { settings.castMode = e.target.value; saveSettings(); };
   $('#s-castbase').onchange = (e) => { settings.castBase = e.target.value.trim().replace(/\/$/, ''); saveSettings(); };
@@ -763,6 +1005,51 @@ async function viewSettings(token) {
     if (token !== routeToken) return;
     $('#acct').innerHTML = a.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
   } catch (e) { $('#acct').innerHTML = `<dt>Error</dt><dd class="err">${esc(e.message)}</dd>`; }
+}
+
+function drawSyncBox() {
+  const box = $('#syncbox');
+  if (!box) return;
+  const st = Sync.state;
+  const ago = st.last ? `Last synced ${fmtTime(st.last)}${new Date(st.last).toDateString() !== new Date().toDateString() ? ` on ${new Date(st.last).toLocaleDateString()}` : ''}.` : '';
+  const kept = { gist: 'A copy is kept safely on this server, so the code brings everything back even on a new TV.',
+    disk: 'This server keeps a copy on its disk.',
+    memory: 'Your devices each keep a copy too.' }[st.storage] || '';
+  const freeHostNote = st.storage === 'disk' && /onrender\.com$/.test(location.hostname) ? ' Render\'s free plan wipes that disk when it restarts, but your devices put it back the next time they sync. For a copy that always survives, see "Lasting backups" in the README.' : '';
+  box.innerHTML = `<h2>Sync and backup</h2>
+    <p class="muted">Favourites, watchlist, Continue watching, profiles and settings, the same on Lodestar for TV and in every browser you use.</p>
+    ${st.code ? `
+      <div class="sync-code" aria-label="Sync code">${esc(LodestarSync.formatCode(st.code))}</div>
+      <p class="muted small">On the TV: Settings, Sync and backup, Enter a code. ${esc(ago)} ${esc(kept + freeHostNote)}</p>
+      ${st.error ? `<p class="err">${esc(st.error)}</p>` : ''}
+      <div class="actions"><button class="btn primary" data-sync="now">${icon('refresh')}Sync now</button><button class="btn" data-sync="stop">Stop syncing here</button></div>`
+    : `<div class="actions"><button class="btn primary" data-sync="new">${icon('add')}Turn on sync</button></div>
+      <form class="form sync-join" id="syncjoin"><div class="field"><label for="sj">Already have a code from the TV or another browser?</label>
+        <div class="two"><input type="text" id="sj" placeholder="K7QM-2XRA" autocomplete="off" spellcheck="false" maxlength="12"><button class="btn">Use code</button></div></div><p class="err" id="sjerr" hidden></p></form>`}
+    <h3 style="margin:22px 0 6px">Backup file</h3>
+    <p class="muted small">Keep everything in a file, and read it back in on any browser.</p>
+    <div class="actions"><button class="btn" data-sync="export">Download backup file</button><label class="btn">Restore from file<input type="file" accept=".json,application/json" id="syncfile" hidden></label></div>
+    <p class="muted small" id="syncmsg"></p>`;
+  const msg = (t, bad) => { const m = $('#syncmsg'); m.textContent = t; m.className = bad ? 'err' : 'muted small'; };
+  const btn = (k) => $(`[data-sync=${k}]`, box);
+  if (btn('now')) btn('now').onclick = async () => { btn('now').disabled = true; try { await Sync.run(); toast('Synced'); } catch (e) { toast(e.message); } drawSyncBox(); };
+  if (btn('stop')) btn('stop').onclick = () => { Sync.stop(); drawSyncBox(); toast('Sync is off in this browser. Everything stays here.'); };
+  if (btn('new')) btn('new').onclick = async () => { btn('new').disabled = true; try { await Sync.start(''); toast('Sync is on'); } catch (e) { toast(e.message); } drawSyncBox(); };
+  const join = $('#syncjoin');
+  if (join) join.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $('button', join); b.disabled = true; b.textContent = 'Checking…';
+    try { await Sync.start($('#sj').value, { mustExist: true }); toast('Synced. Everything from that code is here now.'); drawSyncBox(); }
+    catch (err) { const el = $('#sjerr'); el.textContent = err.message; el.hidden = false; b.disabled = false; b.textContent = 'Use code'; }
+  };
+  btn('export').onclick = () => Sync.exportFile();
+  $('#syncfile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { const n = Sync.importFile(await file.text()); msg(`Restored.${n > 0 ? ` ${n} profile${n > 1 ? 's' : ''} added.` : ''}`); if (n > 0 && profiles.length === n) Sync.onProfiles(); }
+    catch (err) { msg(err instanceof SyntaxError ? 'That file isn\'t a Lodestar backup.' : err.message, true); }
+    e.target.value = '';
+  };
 }
 
 const MODELS = ['MAG250', 'MAG254', 'MAG256', 'MAG322', 'MAG324', 'MAG349', 'MAG351', 'MAG424', 'MAG520', 'AuraHD'];
@@ -797,8 +1084,17 @@ function viewProfile(id) {
     </form>`;
   view().innerHTML = first ? `<div class="welcome"><div class="welcome-card">
       <div class="welcome-logo"><img src="icon.svg" alt=""><span class="wordmark">Lode<b>star</b></span></div>
-      <p>Enter your provider's portal address and the MAC address they registered. You can add more profiles later in Settings.</p>${form}</div></div>`
+      <p>Enter your provider's portal address and the MAC address they registered. You can add more profiles later in Settings.</p>${form}
+      <form class="form sync-join" id="welcomejoin" style="margin-top:22px"><div class="field"><label for="wj">Or bring everything over from Lodestar on your TV or another browser with its sync code</label>
+        <div class="two"><input type="text" id="wj" placeholder="K7QM-2XRA" autocomplete="off" spellcheck="false" maxlength="12"><button class="btn">Restore</button></div></div><p class="err" id="wjerr" hidden></p></form></div></div>`
     : `<div class="settings"><div class="box"><h2>${isNew ? 'Add a profile' : 'Edit profile'}</h2>${form}</div></div>`;
+  const wj = $('#welcomejoin');
+  if (wj) wj.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $('button', wj); b.disabled = true; b.textContent = 'Restoring…';
+    try { await Sync.start($('#wj').value, { mustExist: true }); if (!profiles.length) throw new Error('That code has no portal profiles yet. Enter yours above.'); }
+    catch (err) { const el = $('#wjerr'); el.textContent = err.message; el.hidden = false; b.disabled = false; b.textContent = 'Restore'; }
+  };
   const updateDefaults = async () => {
     const mac = $('#f-mac').value, model = $('#f-stbModel').value;
     if (mac.replace(/[^0-9a-f]/gi, '').length !== 12) return;
@@ -1185,9 +1481,10 @@ const Player = {
     if (!c || c.kind !== 'vod') return;
     const t = this.time, d = this.duration;
     if (!isFinite(d) || !d || t < 5) return;
-    const entry = { item: c.item, pos: t, dur: d };
-    if (c.season) { entry.season = { id: c.season.id, name: c.season.name }; entry.ep = { n: c.ep.n }; }
+    const entry = { item: c.item, pos: t, dur: d, watched: t / d > 0.92, cmd: c.ep ? c.ep.cmd : c.item.cmd };
+    if (c.season) { entry.season = { id: c.season.id, name: c.season.name }; entry.ep = { n: c.ep.n }; if (c.ep.series) entry.episode = c.ep.series; }
     progress.set(c.key, entry);
+    if (entry.watched && !c.season && watchlist.has(c.item)) { watchlist.toggle(c.item); }
   },
 
   onEnded() {
@@ -1527,9 +1824,13 @@ async function boot() {
   try { serverStatus = await (await fetch('/api/status')).json(); } catch { view().innerHTML = '<div class="empty err">Lodestar\'s server can\'t be reached.</div>'; return; }
   if (serverStatus.needsPassword && !serverStatus.authed) return showPassword();
   await restoreProfiles();
+  if (Sync.on) await Promise.race([Sync.run().catch(() => {}), sleep(8000)]);
   if (!profiles.length) { location.hash = '#/profile/new'; return route(); }
   if (await connect()) route();
 }
+// Pick up what the TV changed: when the page comes back into view, and every few minutes.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Sync.on && Date.now() - Sync.lastRun > 60e3) Sync.run().catch(() => {}); });
+setInterval(() => { if (Sync.on && document.visibilityState === 'visible') Sync.run().catch(() => {}); }, 5 * 60e3);
 
 Player.init();
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) try { screen.orientation.unlock(); } catch {} });

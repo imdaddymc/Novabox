@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "1.6.2",
-  "notes": "Categories behave properly now in Movies, Series, Live and Free TV: OK on a category takes you straight into it, and Left or Back from the posters or channels takes you back to the same category, so you can carry on down the list. No more jumping to a random category.",
+  "versionCode": 29,
+  "versionName": "1.7.0",
+  "notes": "Sync and backup: Settings → Sync and backup gives you a short code. Enter it on Lodestar Web or another TV and your favourites, watchlist, Continue watching, profiles and settings stay the same everywhere. On a new TV, choose Restore from a sync code to get everything back.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

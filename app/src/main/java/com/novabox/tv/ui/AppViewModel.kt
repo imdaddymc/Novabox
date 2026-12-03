@@ -92,6 +92,9 @@ class AppViewModel : ViewModel() {
 
     fun start() {
         startAutoUpdates()
+        // A sync that brings the first profile to a TV without one connects to it.
+        AppGraph.sync.onProfilesChanged = { if (activeProfile == null) AppGraph.profiles.active?.let { connect(it) } }
+        if (!syncStarted) { syncStarted = true; AppGraph.sync.startPeriodic() }
         if (backStack.isNotEmpty()) return
         val p = AppGraph.profiles.active
         when {
@@ -380,6 +383,40 @@ class AppViewModel : ViewModel() {
     }
 
     fun showToast(msg: String) { toast = msg }
+
+    // ------------------------------------------------------------- sync and backup
+
+    private var syncStarted = false
+
+    /** Turns sync on with a new code ([code] null) or joins an existing one. */
+    fun syncStart(code: String?) {
+        viewModelScope.launch {
+            val r = AppGraph.sync.start(code, mustExist = code != null)
+            toast = r.fold(
+                { if (code == null) "Sync is on. Enter the code on Lodestar Web or another TV." else "Synced. Everything saved under that code is here now." },
+                { it.message ?: "Sync failed" },
+            )
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch { toast = AppGraph.sync.run().fold({ "Synced" }, { it.message ?: "Sync failed" }) }
+    }
+
+    fun syncStop() { AppGraph.sync.stop(); toast = "Sync is off on this TV. Everything stays here." }
+
+    /** First run: bring profiles, favourites and the rest back from a code. */
+    fun restoreFromCode(code: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val r = AppGraph.sync.start(code, mustExist = true)
+            val p = AppGraph.profiles.active
+            when {
+                r.isFailure -> onDone(r.exceptionOrNull()?.message ?: "Restore failed")
+                p == null -> onDone("That code has no portal profiles yet. Enter yours here, and it is added to the code.")
+                else -> { onDone(null); if (activeProfile == null) connect(p) }
+            }
+        }
+    }
 
     // ------------------------------------------------------------- free TV
 

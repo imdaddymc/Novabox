@@ -13,8 +13,11 @@ android {
         applicationId = "com.novabox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.6.2"
+        versionCode = 29
+        versionName = "1.7.0"
+        // The Lodestar Web server that keeps sync codes, offered until the user types another.
+        // Kept out of the repo: set LODESTAR_SYNC_SERVER when building a release.
+        buildConfigField("String", "SYNC_SERVER", "\"" + (System.getenv("LODESTAR_SYNC_SERVER") ?: "") + "\"")
     }
 
     // Every NovaBox build must be signed with the same key, or Android refuses to

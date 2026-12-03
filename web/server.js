@@ -10,9 +10,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { Readable } = require('stream');
+const sync = require('./lib/sync');
 const { StalkerClient, PortalRefused, normalizeMac, defaultSerial, defaultDeviceId, defaultUserAgent } = require('./lib/stalker');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD = process.env.LODESTAR_PASSWORD || '';
@@ -40,10 +41,10 @@ function send(res, status, body, headers = {}) {
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges' };
 
-async function readJson(req) {
+async function readJson(req, max = 1e6) {
   const chunks = [];
   let size = 0;
-  for await (const c of req) { size += c.length; if (size > 1e6) throw new Error('Request too large'); chunks.push(c); }
+  for await (const c of req) { size += c.length; if (size > max) throw Object.assign(new Error('Request too large'), { status: 413 }); chunks.push(c); }
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
@@ -101,6 +102,43 @@ function readProfileCookie(req) {
     d.setAuthTag(buf.subarray(buf.length - 16));
     return require('zlib').inflateRawSync(Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()])).toString('utf8');
   } catch { return null; }
+}
+
+// ---------------------------------------------------------------- sync and backup codes
+// No password needed: the 8-character code is the key (31^8 codes), and guesses are rate-limited.
+// The TV app syncs with the code alone.
+
+const syncStore = new sync.SyncStore({
+  dir: process.env.SYNC_DIR || path.join(__dirname, 'data', 'sync'),
+  gistToken: process.env.SYNC_GIST_TOKEN || '', gistId: process.env.SYNC_GIST_ID || '',
+  gistApi: process.env.SYNC_GIST_API || 'https://api.github.com', log,
+});
+const MAX_CODES = Number(process.env.SYNC_MAX_CODES || 500);
+const syncMisses = new sync.Limiter(30, 3600e3);   // wrong codes typed, per address
+const syncNew = new sync.Limiter(20, 24 * 3600e3);  // new codes made, per address
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+
+async function syncApi(req, res, route) {
+  if (route === 'sync/info') return send(res, 200, { storage: syncStore.where(), codes: syncStore.size });
+  const code = sync.normalizeCode(route.slice(5));
+  if (!code || req.method !== 'POST') return send(res, 404, { error: 'Unknown sync code' });
+  const ip = clientIp(req);
+  if (syncMisses.blocked(ip)) return send(res, 429, { error: 'Too many wrong codes. Try again in an hour.' });
+  const body = await readJson(req, 8e6);
+  const stored = await syncStore.get(code);
+  if (!stored) {
+    // "Restore from a code" must find one; a device turning sync on makes it.
+    if (body.mustExist) {
+      syncMisses.take(ip);
+      await new Promise((r) => setTimeout(r, 500));
+      return send(res, 404, { error: 'No backup has that code. Check it and try again.' });
+    }
+    if (syncStore.size >= MAX_CODES || !syncNew.take(ip)) return send(res, 429, { error: 'This server can\'t take more sync codes right now.' });
+  }
+  const merged = sync.merge(stored, body.doc, { join: !!body.join });
+  merged.updatedAt = Date.now();
+  syncStore.put(code, merged);
+  return send(res, 200, { code, doc: merged, storage: syncStore.where() });
 }
 
 // ---------------------------------------------------------------- portal clients
@@ -305,6 +343,7 @@ async function api(req, res, url) {
     await new Promise((r) => setTimeout(r, 800));
     return send(res, 401, { error: 'Wrong password' });
   }
+  if (route.startsWith('sync/')) return syncApi(req, res, route);
   if (!isAuthed(req)) return send(res, 401, { error: 'Password needed' });
   if (route === 'profiles') {
     // Portal profiles (and previously typed portals/MACs) kept in an encrypted cookie, so they come back
@@ -441,6 +480,8 @@ server.listen(PORT, HOST, () => {
   console.log(PASSWORD ? '  Password: on' : '  Password: off (set LODESTAR_PASSWORD to turn it on)');
   console.log(HAS_FFMPEG ? '  ffmpeg: found (live .ts channels can be cast)' : '  ffmpeg: not found (casting live .ts channels needs it)');
 });
-const cleanup = () => { for (const c of casts.values()) try { c.proc.kill('SIGKILL'); } catch {} fs.rmSync(CAST_DIR, { recursive: true, force: true }); process.exit(0); };
+const cleanup = async () => {
+  await Promise.race([syncStore.flush().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+  for (const c of casts.values()) try { c.proc.kill('SIGKILL'); } catch {} fs.rmSync(CAST_DIR, { recursive: true, force: true }); process.exit(0); };
 process.on('SIGINT', cleanup);
 process.on('SIGTERM', cleanup);

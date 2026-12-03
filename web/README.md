@@ -61,6 +61,33 @@ Being `https`, it can cast from any device, phones included. Things to know abou
 - Some providers block cloud (datacenter) addresses, and many allow one stream per MAC at a time. If the
   portal works on the TV but not here, run it on your PC instead
 
+## Sync and backup
+
+Settings → **Sync and backup** shows a short code, like `K7QM-2XRA`. Enter it on Lodestar for TV (Settings → Sync
+and backup → Enter a code) or in another browser, and favourites, the watchlist, Continue watching, portal
+profiles and settings stay the same everywhere. Each device sends what changed and gets back the merged copy, so
+an edit on the TV shows up here within a minute (or at once with **Sync now**).
+
+The code is also the backup: a new TV or a reinstalled app gets everything back with **Restore from a sync code**.
+**Download backup file** keeps the same things in a file you can read back into any browser.
+
+Syncing needs no password: the code is the key (31⁸ possible codes, and wrong guesses are limited to 30 an hour).
+
+### Lasting backups on Render's free plan
+
+Render's free plan wipes the server's disk when it restarts or redeploys. Your devices each keep a full copy and
+put it back the next time they sync, so nothing is lost while you use them. For a copy that is always there
+(a brand-new TV with no other device around), let the server keep its codes in a **secret GitHub gist**, free:
+
+1. On GitHub: Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token.
+   Name it "Lodestar sync", set no expiry, and tick only **gist**. Copy the token
+2. On Render: your Lodestar service → **Environment** → Add environment variable `SYNC_GIST_TOKEN` with the token,
+   then Save (Render redeploys)
+3. Settings → Sync and backup in Lodestar Web now says the copy is kept safely. The server makes one secret gist
+   called "Lodestar sync" with a file per code
+
+Running on your PC? Codes are kept in `web/data/sync/` and survive restarts; the gist is optional.
+
 ## Settings that matter for casting
 
 - **Address the Chromecast uses to reach this server**: worked out for you (your PC's network address when you
@@ -82,6 +109,9 @@ node server.js                # then add a profile with portal http://localhost:
 | `LODESTAR_PASSWORD` | Asks for this password before anything works |
 | `LODESTAR_SECRET` | Signs the login cookie (Render generates one) |
 | `FFMPEG` | Path to ffmpeg if it isn't on the PATH |
+| `SYNC_GIST_TOKEN` | A GitHub token with the `gist` scope: keeps sync codes in a secret gist so they survive restarts |
+| `SYNC_GIST_ID` | Use this gist instead of finding or making the one called "Lodestar sync" |
+| `SYNC_DIR` | Where sync codes are kept on disk (default `web/data/sync`) |
 
 ## Screenshots (demo portal)
 

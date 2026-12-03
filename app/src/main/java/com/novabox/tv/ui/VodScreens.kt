@@ -127,7 +127,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
-            if (cat == CONTINUE) ContinueGrid(resume, onPlay) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
+            if (cat == CONTINUE) ContinueGrid(resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs)
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
@@ -355,7 +355,7 @@ internal fun timeLeft(e: WatchEntry): String {
 }
 
 @Composable
-private fun ContinueGrid(entries: List<WatchEntry>, onPlay: (PlayRequest) -> Unit, onRemove: (WatchEntry) -> Unit) {
+private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit, onRemove: (WatchEntry) -> Unit) {
     var removedAt by remember { mutableIntStateOf(-1) }
     val refocus = remember { FocusRequester() }
     LaunchedEffect(entries.size) {
@@ -375,7 +375,8 @@ private fun ContinueGrid(entries: List<WatchEntry>, onPlay: (PlayRequest) -> Uni
                 title = e.title,
                 poster = e.poster,
                 subtitle = if (e.episode != null) "${e.subtitle.replace(" · Episode ", " · E")} · ${timeLeft(e)}" else timeLeft(e),
-                onClick = { onPlay(e.toRequest()) },
+                // Episodes saved by Lodestar Web carry no play command: open the show's page instead.
+                onClick = { onOpen(e) },
                 progress = e.fraction,
                 onLongClick = { removedAt = index; onRemove(e) },
                 modifier = if (removedAt >= 0 && index == removedAt.coerceAtMost(entries.lastIndex)) Modifier.focusRequester(refocus) else Modifier,
@@ -631,10 +632,14 @@ internal fun episodeTextFor(season: Season, ep: Int, seasonCount: Int, online: M
 internal fun nextEpisode(entries: Collection<WatchEntry>, item: VodItem, seasons: List<Season>): Pair<PlayRequest.Vod, String>? {
     val prefix = "e:${item.id}:"
     val last = entries.filter { it.key.startsWith(prefix) }.maxByOrNull { it.updatedAt } ?: return null
-    if (last.inProgress) return last.toRequest() to "Resume ${shortEp(last.subtitle)}"
-    if (!last.watched) return null
     val seasonId = last.key.removePrefix(prefix).substringBeforeLast(':')
     val si = seasons.indexOfFirst { it.id == seasonId }
+    if (last.inProgress) {
+        // Stopped part-way in Lodestar Web: no play command saved, so take it from the season.
+        if (last.cmd.isBlank() && si >= 0 && last.episode != null) return episodeRequest(item, seasons[si], last.episode, last.positionMs) to "Resume ${shortEp(last.subtitle)}"
+        return last.toRequest() to "Resume ${shortEp(last.subtitle)}"
+    }
+    if (!last.watched) return null
     if (si < 0) return null
     val s = seasons[si]
     val ei = s.episodes.indexOf(last.episode)

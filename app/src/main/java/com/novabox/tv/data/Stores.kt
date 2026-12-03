@@ -62,6 +62,9 @@ class FavoritesStore(context: Context) {
         _vod.value = readList(prefs, "vod_$id") { VodItem.fromJson(it) }
     }
 
+    /** Reads the lists again after a sync wrote them. */
+    fun reload() = switchProfile(profileId)
+
     fun isFavorite(c: Channel) = _channels.value.any { it.id == c.id }
     fun isFavorite(v: VodItem) = _vod.value.any { it.id == v.id && it.kind == v.kind }
 
@@ -102,6 +105,8 @@ class WatchlistStore(context: Context) {
             readList(oldFavs, "vod_$id") { VodItem.fromJson(it) }.reversed().also { save(it) }
         }
     }
+
+    fun reload() { if (profileId.isNotEmpty()) switchProfile(profileId) }
 
     fun contains(v: VodItem) = _items.value.any { it.id == v.id && it.kind == v.kind }
 

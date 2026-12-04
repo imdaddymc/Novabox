@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "1.7.3",
-  "notes": "Favourites: the live preview now sits in a panel on the right that stays in view while you scroll. On a favourite film or series the panel shows its description instead.",
+  "versionCode": 33,
+  "versionName": "1.7.4",
+  "notes": "Favourites: smaller channel tiles and posters, so more fit on screen beside the preview panel.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

@@ -96,6 +96,7 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             channelTitle = "FAVOURITE CHANNELS",
             movieTitle = "FAVOURITE FILMS",
             seriesTitle = "FAVOURITE SERIES",
+            compact = true,
         )
         Box(Modifier.width(380.dp).fillMaxHeight().padding(top = 34.dp)) {
             val v = focusedVod
@@ -120,6 +121,8 @@ private fun ResultSections(
     header: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     onVodFocus: (VodItem) -> Unit = {},
+    /** Smaller cards, so more fit across (Favourites, beside its side panel). */
+    compact: Boolean = false,
     onChannelFocus: (Channel) -> Unit = {},
     onChannelsFocus: (Boolean) -> Unit = {},
 ) {
@@ -130,23 +133,23 @@ private fun ResultSections(
                 SectionTitle("$channelTitle · ${channels.size}")
                 LazyRow(Modifier.onFocusChanged { onChannelsFocus(it.hasFocus) }, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
                     itemsIndexed(channels, key = { _, c -> c.id }) { i, c ->
-                        ChannelTile(c, onFocus = { onChannelFocus(c) }) { onPlay(PlayRequest.Live(channels, i)) }
+                        ChannelTile(c, compact, onFocus = { onChannelFocus(c) }) { onPlay(PlayRequest.Live(channels, i)) }
                     }
                 }
             }
         }
-        if (movies.isNotEmpty()) item { PosterRow("$movieTitle · ${movies.size}", movies, vm, onVodFocus) }
-        if (series.isNotEmpty()) item { PosterRow("$seriesTitle · ${series.size}", series, vm, onVodFocus) }
+        if (movies.isNotEmpty()) item { PosterRow("$movieTitle · ${movies.size}", movies, vm, onVodFocus, compact) }
+        if (series.isNotEmpty()) item { PosterRow("$seriesTitle · ${series.size}", series, vm, onVodFocus, compact) }
     }
 }
 
 @Composable
-private fun ChannelTile(c: Channel, onFocus: () -> Unit = {}, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, onFocus = onFocus, focusedScale = 1.08f, modifier = Modifier.width(190.dp)) { _ ->
-        Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Logo(c.logo, c.name, 72.dp)
-            Spacer(Modifier.padding(4.dp))
-            Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+private fun ChannelTile(c: Channel, compact: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, onFocus = onFocus, focusedScale = 1.08f, modifier = Modifier.width(if (compact) 132.dp else 190.dp)) { _ ->
+        Column(Modifier.fillMaxWidth().padding(if (compact) 10.dp else 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo(c.logo, c.name, if (compact) 50.dp else 72.dp)
+            Spacer(Modifier.padding(if (compact) 3.dp else 4.dp))
+            Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -204,12 +207,12 @@ private fun VodSummary(v: VodItem) {
 }
 
 @Composable
-private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel, onFocus: (VodItem) -> Unit = {}) {
+private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel, onFocus: (VodItem) -> Unit = {}, compact: Boolean = false) {
     Column {
         SectionTitle(title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
             items(items, key = { "${it.kind}-${it.id}" }) { v ->
-                PosterCard(v.name, v.poster, v.year, onClick = { vm.openDetails(v) }, onFocus = { onFocus(v) }, modifier = Modifier.width(160.dp))
+                PosterCard(v.name, v.poster, v.year, onClick = { vm.openDetails(v) }, onFocus = { onFocus(v) }, modifier = Modifier.width(if (compact) 112.dp else 160.dp))
             }
         }
     }

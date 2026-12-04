@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "1.7.1",
-  "notes": "Live TV: press Back while watching and the channel keeps playing in the panel beside the list while you pick another. OK on a new channel switches to it, OK on the same one goes back to full screen. Leaving the Live tab stops it.",
+  "versionCode": 31,
+  "versionName": "1.7.2",
+  "notes": "Favourites: the highlighted channel now plays in a live preview above your favourite channels, with what's on now and next. Back from a channel you started there keeps it playing until you pick another or leave the tab.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

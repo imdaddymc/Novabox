@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,8 +66,24 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         CenterMessage("No favourites yet. Use the ♡ button on any channel, film or series to add it here.")
         return
     }
+    // As on the Live tab: a live preview of the highlighted channel, and Back from the player
+    // leaves the channel playing here until another is picked or the tab is left.
+    val preview = remember { AppGraph.settings.livePreview }
+    var focused by remember { mutableStateOf<Channel?>(null) }
+    var inChannels by remember { mutableStateOf(false) }
+    val watching = LiveHandoff.watching
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        LiveHandoff.accepting = true
+        onDispose { LiveHandoff.accepting = false; LiveHandoff.stop() }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { LiveHandoff.stop() }
+    val play: (PlayRequest) -> Unit = { r -> PreviewPlayer.stop(); onPlay(r) }
+    val shown = focused?.takeIf { f -> channels.any { it.id == f.id } } ?: channels.firstOrNull()
     ResultSections(
-        vm, onPlay,
+        vm, play,
+        header = if (shown != null && (preview || watching != null)) ({ FavouritePreview(vm, shown, watching, inChannels) }) else null,
+        onChannelFocus = { focused = it },
+        onChannelsFocus = { inChannels = it },
         channels = channels,
         movies = vod.filter { it.kind == VodKind.MOVIE },
         series = vod.filter { it.kind == VodKind.SERIES },
@@ -86,15 +104,17 @@ private fun ResultSections(
     movieTitle: String = "MOVIES",
     seriesTitle: String = "SERIES",
     header: (@Composable () -> Unit)? = null,
+    onChannelFocus: (Channel) -> Unit = {},
+    onChannelsFocus: (Boolean) -> Unit = {},
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (header != null) item { header() }
         if (channels.isNotEmpty()) item {
             Column {
                 SectionTitle("$channelTitle · ${channels.size}")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
+                LazyRow(Modifier.onFocusChanged { onChannelsFocus(it.hasFocus) }, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
                     itemsIndexed(channels, key = { _, c -> c.id }) { i, c ->
-                        ChannelTile(c) { onPlay(PlayRequest.Live(channels, i)) }
+                        ChannelTile(c, onFocus = { onChannelFocus(c) }) { onPlay(PlayRequest.Live(channels, i)) }
                     }
                 }
             }
@@ -105,12 +125,51 @@ private fun ResultSections(
 }
 
 @Composable
-private fun ChannelTile(c: Channel, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, focusedScale = 1.08f, modifier = Modifier.width(190.dp)) { _ ->
+private fun ChannelTile(c: Channel, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, onFocus = onFocus, focusedScale = 1.08f, modifier = Modifier.width(190.dp)) { _ ->
         Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Logo(c.logo, c.name, 72.dp)
             Spacer(Modifier.padding(4.dp))
             Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Above the favourite channels: the highlighted one playing (or the one left playing), and what's on. */
+@Composable
+private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>?, active: Boolean) {
+    androidx.compose.runtime.LaunchedEffect(c.id) { vm.loadEpg(c) }
+    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(400.dp)) {
+            if (watching != null) NowPlayingBox(watching.first, watching.second)
+            else LivePreview(c, active)
+        }
+        Spacer(Modifier.width(24.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Logo(c.logo, c.name, 44.dp)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Channel ${c.number}", color = Palette.muted, fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            val entries = vm.epg[c.id]
+            val now = entries?.firstOrNull { it.isLive() }
+            when {
+                entries == null -> Text("Loading guide…", color = Palette.muted, fontSize = 14.sp)
+                now == null -> Text("No guide data for this channel", color = Palette.muted, fontSize = 14.sp)
+                else -> {
+                    Text("NOW", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
+                    Text(now.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ProgressBar(now.progress(), Modifier.padding(top = 6.dp, bottom = 6.dp).width(280.dp))
+                    if (now.description.isNotBlank()) Text(now.description, fontSize = 13.sp, color = Palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    entries.firstOrNull { it.start >= now.end }?.let { next ->
+                        Text("Next: ${next.title}", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
         }
     }
 }

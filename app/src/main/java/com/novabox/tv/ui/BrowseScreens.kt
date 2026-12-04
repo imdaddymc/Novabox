@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,8 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     // leaves the channel playing here until another is picked or the tab is left.
     val preview = remember { AppGraph.settings.livePreview }
     var focused by remember { mutableStateOf<Channel?>(null) }
+    // A film or series under the focus: the side panel describes it instead of the preview.
+    var focusedVod by remember { mutableStateOf<VodItem?>(null) }
     var inChannels by remember { mutableStateOf(false) }
     val watching = LiveHandoff.watching
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -79,18 +82,29 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { LiveHandoff.stop() }
     val play: (PlayRequest) -> Unit = { r -> PreviewPlayer.stop(); onPlay(r) }
     val shown = focused?.takeIf { f -> channels.any { it.id == f.id } } ?: channels.firstOrNull()
-    ResultSections(
-        vm, play,
-        header = if (shown != null && (preview || watching != null)) ({ FavouritePreview(vm, shown, watching, inChannels) }) else null,
-        onChannelFocus = { focused = it },
-        onChannelsFocus = { inChannels = it },
-        channels = channels,
-        movies = vod.filter { it.kind == VodKind.MOVIE },
-        series = vod.filter { it.kind == VodKind.SERIES },
-        channelTitle = "FAVOURITE CHANNELS",
-        movieTitle = "FAVOURITE FILMS",
-        seriesTitle = "FAVOURITE SERIES",
-    )
+    // The side panel stays put on the right while the rows scroll, so the preview is always in frame.
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        ResultSections(
+            vm, play,
+            modifier = Modifier.weight(1f),
+            onChannelFocus = { focused = it; focusedVod = null },
+            onChannelsFocus = { inChannels = it },
+            onVodFocus = { focusedVod = it },
+            channels = channels,
+            movies = vod.filter { it.kind == VodKind.MOVIE },
+            series = vod.filter { it.kind == VodKind.SERIES },
+            channelTitle = "FAVOURITE CHANNELS",
+            movieTitle = "FAVOURITE FILMS",
+            seriesTitle = "FAVOURITE SERIES",
+        )
+        Box(Modifier.width(380.dp).fillMaxHeight().padding(top = 34.dp)) {
+            val v = focusedVod
+            when {
+                v != null -> VodSummary(v)
+                shown != null -> FavouritePreview(vm, shown, watching, inChannels, video = preview || watching != null)
+            }
+        }
+    }
 }
 
 @Composable
@@ -104,10 +118,12 @@ private fun ResultSections(
     movieTitle: String = "MOVIES",
     seriesTitle: String = "SERIES",
     header: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    onVodFocus: (VodItem) -> Unit = {},
     onChannelFocus: (Channel) -> Unit = {},
     onChannelsFocus: (Boolean) -> Unit = {},
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (header != null) item { header() }
         if (channels.isNotEmpty()) item {
             Column {
@@ -119,8 +135,8 @@ private fun ResultSections(
                 }
             }
         }
-        if (movies.isNotEmpty()) item { PosterRow("$movieTitle · ${movies.size}", movies, vm) }
-        if (series.isNotEmpty()) item { PosterRow("$seriesTitle · ${series.size}", series, vm) }
+        if (movies.isNotEmpty()) item { PosterRow("$movieTitle · ${movies.size}", movies, vm, onVodFocus) }
+        if (series.isNotEmpty()) item { PosterRow("$seriesTitle · ${series.size}", series, vm, onVodFocus) }
     }
 }
 
@@ -135,52 +151,65 @@ private fun ChannelTile(c: Channel, onFocus: () -> Unit = {}, onClick: () -> Uni
     }
 }
 
-/** Above the favourite channels: the highlighted one playing (or the one left playing), and what's on. */
+/** Beside the favourite channels: the highlighted one playing (or the one left playing), and what's on. */
 @Composable
-private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>?, active: Boolean) {
+private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>?, active: Boolean, video: Boolean) {
     androidx.compose.runtime.LaunchedEffect(c.id) { vm.loadEpg(c) }
-    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(400.dp)) {
-            if (watching != null) NowPlayingBox(watching.first, watching.second)
-            else LivePreview(c, active)
-        }
-        Spacer(Modifier.width(24.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Logo(c.logo, c.name, 44.dp)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Channel ${c.number}", color = Palette.muted, fontSize = 14.sp)
-                }
+    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(16.dp)) {
+        if (watching != null) NowPlayingBox(watching.first, watching.second)
+        else if (video) LivePreview(c, active)
+        if (video) Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Logo(c.logo, c.name, 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(c.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Channel ${c.number}", color = Palette.muted, fontSize = 14.sp)
             }
-            Spacer(Modifier.height(14.dp))
-            val entries = vm.epg[c.id]
-            val now = entries?.firstOrNull { it.isLive() }
-            when {
-                entries == null -> Text("Loading guide…", color = Palette.muted, fontSize = 14.sp)
-                now == null -> Text("No guide data for this channel", color = Palette.muted, fontSize = 14.sp)
-                else -> {
-                    Text("NOW", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
-                    Text(now.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ProgressBar(now.progress(), Modifier.padding(top = 6.dp, bottom = 6.dp).width(280.dp))
-                    if (now.description.isNotBlank()) Text(now.description, fontSize = 13.sp, color = Palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    entries.firstOrNull { it.start >= now.end }?.let { next ->
-                        Text("Next: ${next.title}", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-                    }
+        }
+        Spacer(Modifier.height(12.dp))
+        val entries = vm.epg[c.id]
+        val now = entries?.firstOrNull { it.isLive() }
+        when {
+            entries == null -> Text("Loading guide…", color = Palette.muted, fontSize = 14.sp)
+            now == null -> Text("No guide data for this channel", color = Palette.muted, fontSize = 14.sp)
+            else -> {
+                Text("NOW", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
+                Text(now.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ProgressBar(now.progress(), Modifier.padding(top = 6.dp, bottom = 6.dp))
+                if (now.description.isNotBlank()) Text(now.description, fontSize = 13.sp, color = Palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                entries.firstOrNull { it.start >= now.end }?.let { next ->
+                    Text("Next: ${next.title}", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
     }
 }
 
+/** Beside the favourite films and series: what the highlighted one is about. */
 @Composable
-private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel) {
+private fun VodSummary(v: VodItem) {
+    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(20.dp)) {
+        Text(v.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val facts = listOf(v.year, v.duration, v.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }.orEmpty()).filter { it.isNotBlank() }
+        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 14.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
+        if (v.genres.isNotBlank()) Text(v.genres, fontSize = 13.sp, color = Palette.teal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(v.description.ifBlank { "No description for this title." }, fontSize = 15.sp, color = if (v.description.isBlank()) Palette.muted else Color.Unspecified, maxLines = 10, overflow = TextOverflow.Ellipsis)
+        if (v.director.isNotBlank()) Text("Director: ${v.director}", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+        if (v.actors.isNotBlank()) Text("Cast: ${v.actors}", fontSize = 13.sp, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("OK opens it", fontSize = 12.sp, color = Palette.muted)
+    }
+}
+
+@Composable
+private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel, onFocus: (VodItem) -> Unit = {}) {
     Column {
         SectionTitle(title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
             items(items, key = { "${it.kind}-${it.id}" }) { v ->
-                PosterCard(v.name, v.poster, v.year, onClick = { vm.openDetails(v) }, modifier = Modifier.width(160.dp))
+                PosterCard(v.name, v.poster, v.year, onClick = { vm.openDetails(v) }, onFocus = { onFocus(v) }, modifier = Modifier.width(160.dp))
             }
         }
     }

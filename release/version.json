@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "1.7.2",
-  "notes": "Favourites: the highlighted channel now plays in a live preview above your favourite channels, with what's on now and next. Back from a channel you started there keeps it playing until you pick another or leave the tab.",
+  "versionCode": 32,
+  "versionName": "1.7.3",
+  "notes": "Favourites: the live preview now sits in a panel on the right that stays in view while you scroll. On a favourite film or series the panel shows its description instead.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

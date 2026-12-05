@@ -68,6 +68,12 @@ class MainActivity : ComponentActivity() {
                 ScreenBackground {
                     AppRoot(vm, onPlay = ::play, onExit = ::finish)
                     NoticeCard(vm, visible = resumed && !splashIntro, onPlay = ::play)
+                    // A programme with a reminder has started: offer to switch to it.
+                    ReminderPopup(
+                        visible = resumed && !splashIntro && vm.route !is Route.Connecting,
+                        onWatch = { r -> PreviewPlayer.stop(); play(reminderRequest(r)) },
+                        onClosed = { vm.refocus++ },
+                    )
                     Toast(vm)
                     // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
                     LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "1.7.4",
-  "notes": "Favourites: smaller channel tiles and posters, so more fit on screen beside the preview panel.",
+  "versionCode": 34,
+  "versionName": "1.8.0",
+  "notes": "Reminders: OK on a later programme in the TV guide sets one; when it starts, a card offers Watch now. Multi-view: 2 to 4 live channels at once (live player menu → Multi-view), with sound from the picture you choose. Recently added at the top of Movies and Series.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

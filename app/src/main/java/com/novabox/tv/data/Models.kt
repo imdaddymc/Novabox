@@ -130,12 +130,15 @@ data class VodItem(
     val categoryId: String,
     /** The portal section the item came from: some portals list shows under Movies (VOD). */
     val source: VodKind = kind,
+    /** When the portal added it ("2026-12-01 18:22:05"), for "Recently added". */
+    val added: String = "",
 ) {
     fun toJson() = JSONObject().apply {
         put("id", id); put("kind", kind.name); put("name", name); put("cmd", cmd); put("poster", poster)
         put("description", description); put("year", year); put("rating", rating); put("genres", genres)
         put("director", director); put("actors", actors); put("duration", duration)
         put("episodes", JSONArray(episodes)); put("categoryId", categoryId); put("source", source.name)
+        if (added.isNotBlank()) put("added", added)
     }
 
     companion object {
@@ -146,7 +149,7 @@ data class VodItem(
             o.optString("actors"), o.optString("duration"),
             o.optJSONArray("episodes")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
             o.optString("categoryId"),
-        ).let { v -> v.copy(source = runCatching { VodKind.valueOf(o.optString("source")) }.getOrDefault(v.kind)) }
+        ).let { v -> v.copy(source = runCatching { VodKind.valueOf(o.optString("source")) }.getOrDefault(v.kind), added = o.optString("added")) }
     }
 }
 

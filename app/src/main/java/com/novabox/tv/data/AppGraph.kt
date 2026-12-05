@@ -22,6 +22,8 @@ object AppGraph {
         private set
     lateinit var sync: SyncManager
         private set
+    lateinit var reminders: ReminderStore
+        private set
 
     lateinit var appContext: Context
         private set
@@ -54,6 +56,7 @@ object AppGraph {
         }
         recent = RecentChannelsStore(app)
         freeCheck = FreeTvCheck(app)
+        reminders = ReminderStore(app)
         // Real-Debrid progress is kept outside any profile, so it is there in Free-TV-only mode too.
         watch.switchProfile("")
         sync = SyncManager(app, com.novabox.tv.BuildConfig.SYNC_SERVER)

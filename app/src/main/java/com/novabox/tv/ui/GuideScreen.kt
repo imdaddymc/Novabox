@@ -43,7 +43,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.collectAsState
+import com.novabox.tv.data.AppGraph
 import com.novabox.tv.data.Channel
+import com.novabox.tv.data.Reminder
 import com.novabox.tv.data.EpgEntry
 import com.novabox.tv.data.PlayRequest
 import java.util.Date
@@ -138,6 +146,10 @@ fun TvGuide(
     var anchor by remember { mutableStateOf<Long?>(null) }
     var movingVertically by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // OK on a programme that hasn't started yet asks whether to set a reminder.
+    var remindFor by remember { mutableStateOf<Pair<Channel, EpgEntry>?>(null) }
+    val reminders by AppGraph.reminders.all.collectAsState()
+    val profileId = AppGraph.profiles.activeId.orEmpty()
     // The guide follows the clock: unless you have moved it to other times, it starts at the
     // current half hour and moves on by itself as time passes.
     fun tick(force: Boolean = false) {
@@ -159,7 +171,7 @@ fun TvGuide(
 
     Column(modifier.fillMaxHeight()) {
         SectionTitle("TV GUIDE")
-        GuideDetail(info, fmt)
+        GuideDetail(info, fmt, info?.let { (c, cell) -> cell.entry?.let { e -> reminders.any { it.profileId == profileId && it.channel.id == c.id && it.start == e.start } } } == true)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val nameW = 168.dp
@@ -231,7 +243,12 @@ fun TvGuide(
                                                     // whichever category happens to sit beside this row.
                                                     move != null || (!forward && cell.start <= windowStart && onLeave())
                                                 },
-                                                onClick = { onPlay(PlayRequest.Live(channels, index)) },
+                                                reminded = cell.entry?.let { e -> reminders.any { it.profileId == profileId && it.channel.id == c.id && it.start == e.start } } == true,
+                                                onClick = {
+                                                    val e = cell.entry
+                                                    if (e != null && e.start > System.currentTimeMillis()) remindFor = c to e
+                                                    else onPlay(PlayRequest.Live(channels, index))
+                                                },
                                             )
                                         }
                                     }
@@ -247,14 +264,65 @@ fun TvGuide(
             }
         }
     }
+    remindFor?.let { (c, e) ->
+        ReminderDialog(c, e, fmt, reminders.any { it.profileId == profileId && it.channel.id == c.id && it.start == e.start },
+            onToggle = {
+                val added = AppGraph.reminders.toggle(Reminder(profileId, c, e.title, e.start, e.end))
+                vm.showToast(if (added) "Reminder set for ${fmt.format(Date(e.start))}" else "Reminder cancelled")
+                remindFor = null
+            },
+            onWatch = { remindFor = null; onPlay(PlayRequest.Live(channels, channels.indexOf(c).coerceAtLeast(0))) },
+            onDismiss = { remindFor = null })
+    }
+}
+
+/** OK on a programme still to come: set (or cancel) a reminder, or watch the channel now. */
+@Composable
+private fun ReminderDialog(c: Channel, e: EpgEntry, fmt: java.text.SimpleDateFormat, isSet: Boolean, onToggle: () -> Unit, onWatch: () -> Unit, onDismiss: () -> Unit) {
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { fr.requestFocus() } }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.width(560.dp).background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp)) {
+            Text("${c.name}  ·  ${dayAndTime(e.start, fmt)}–${fmt.format(Date(e.end))}", fontSize = 14.sp, color = Palette.teal, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(e.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (e.description.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(e.description, fontSize = 14.sp, color = Palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (isSet) "You'll get a reminder when it starts." else "Get a reminder when it starts, with the choice to switch to ${c.name}.",
+                fontSize = 14.sp, color = Palette.muted,
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = RowGap) {
+                NovaButton(if (isSet) "Cancel reminder" else "Remind me", onToggle, Modifier.focusRequester(fr),
+                    icon = if (isSet) Icons.Filled.NotificationsOff else Icons.Filled.NotificationsActive, primary = !isSet)
+                NovaButton("Watch ${c.name.let { if (it.length > 16) it.take(15).trimEnd() + "…" else it }} now", onWatch, icon = Icons.Filled.PlayArrow)
+            }
+        }
+    }
+}
+
+/** "21:00", or "Tomorrow 21:00" / "Sat 21:00" for later days. */
+private fun dayAndTime(t: Long, fmt: java.text.SimpleDateFormat): String {
+    val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+    val today = day.format(Date())
+    val tomorrow = day.format(Date(System.currentTimeMillis() + 86_400_000L))
+    return when (day.format(Date(t))) {
+        today -> fmt.format(Date(t))
+        tomorrow -> "Tomorrow " + fmt.format(Date(t))
+        else -> java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(Date(t)) + " " + fmt.format(Date(t))
+    }
 }
 
 @Composable
-private fun GuideDetail(info: Pair<Channel, GuideCell>?, fmt: java.text.SimpleDateFormat) {
+private fun GuideDetail(info: Pair<Channel, GuideCell>?, fmt: java.text.SimpleDateFormat, reminded: Boolean = false) {
     Column(Modifier.fillMaxWidth().height(92.dp).background(Palette.bg2, RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 12.dp)) {
         if (info == null) {
             Text("Move through the guide with the arrows", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("OK watches the channel  ·  ◀ ▶ at the edge moves the time", fontSize = 13.sp, color = Palette.muted)
+            Text("OK: watch now, or set a reminder on a later programme  ·  ◀ ▶ at the edge: other times", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             return@Column
         }
         val (c, cell) = info
@@ -264,6 +332,8 @@ private fun GuideDetail(info: Pair<Channel, GuideCell>?, fmt: java.text.SimpleDa
             if (e != null) {
                 Text("  ·  ${fmt.format(Date(e.start))}–${fmt.format(Date(e.end))}", fontSize = 13.sp, color = Palette.muted, maxLines = 1)
                 if (e.isLive()) Text("  ·  ON NOW", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
+                else if (reminded) Text("  ·  REMINDER SET", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
+                else if (e.start > System.currentTimeMillis()) Text("  ·  OK to set a reminder", fontSize = 12.sp, color = Palette.muted)
             }
         }
         Text(e?.title ?: "No guide information", fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -276,6 +346,7 @@ private fun GuideCellBox(
     cell: GuideCell, loading: Boolean, now: Long, fmt: java.text.SimpleDateFormat, modifier: Modifier,
     wantFocus: Boolean, onFocused: () -> Unit, onEdge: (forward: Boolean) -> Boolean, onClick: () -> Unit,
     onVertical: (step: Int) -> Boolean = { false },
+    reminded: Boolean = false,
 ) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(wantFocus) { if (wantFocus) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
@@ -305,10 +376,14 @@ private fun GuideCellBox(
                 fontWeight = if (e != null) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (e == null && !focused) Palette.muted else Color.Unspecified,
             )
-            if (e != null) Text(
-                fmt.format(Date(e.start)), fontSize = 11.sp, maxLines = 1,
-                color = if (focused) Color(0xFF39425A) else if (live) Palette.teal else Palette.muted,
-            )
+            if (e != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (reminded) androidx.tv.material3.Icon(Icons.Filled.NotificationsActive, "Reminder set", Modifier.padding(end = 4.dp).size(12.dp),
+                    tint = if (focused) Color(0xFF39425A) else Palette.teal)
+                Text(
+                    fmt.format(Date(e.start)), fontSize = 11.sp, maxLines = 1,
+                    color = if (focused) Color(0xFF39425A) else if (live) Palette.teal else Palette.muted,
+                )
+            }
         }
     }
 }

@@ -48,6 +48,13 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.NovaBox.Player" />
 
+        <activity
+            android:name=".player.MultiViewActivity"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.NovaBox.Player" />
+
         <receiver android:name=".data.UpdateInstallReceiver" android:exported="false" />
         <receiver android:name=".data.UpdateBootReceiver" android:exported="true">
             <intent-filter>

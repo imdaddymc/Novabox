@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.filled.List
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -608,7 +610,7 @@ class PlayerActivity : ComponentActivity() {
                     if (e.type == KeyEventType.KeyUp && okDown && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                         okDown = false; if (inIntro) skipIntro() else poke(); return@onKeyEvent true
                     }
-                    if (e.type != KeyEventType.KeyDown || controls || panel != null) return@onKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || controls || panel != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { seek(-10_000); true }
                         Key.DirectionRight -> { seek(30_000); true }
@@ -644,7 +646,29 @@ class PlayerActivity : ComponentActivity() {
                 UpNext(n, Modifier.align(Alignment.BottomEnd), onPlay = { onNext(n) },
                     onCancel = { if (fromCredits && !ended) { upNext = null; fromCredits = false } else finish() })
             }
+            Reminders { runCatching { rootFocus.requestFocus() } }
         }
+    }
+
+    /** True while a guide reminder is up and has the remote. */
+    private fun reminderShowing() = com.novabox.tv.ui.DueReminders.queue.value.isNotEmpty()
+
+    /** Guide reminders while this screen is in front; "Watch now" opens the channel. */
+    @Composable
+    private fun Reminders(onLiveSwitch: ((com.novabox.tv.data.Reminder) -> Boolean)? = null, onClosed: () -> Unit) {
+        val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        com.novabox.tv.ui.ReminderPopup(
+            visible = state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+            onWatch = { r ->
+                if (onLiveSwitch?.invoke(r) != true) {
+                    saveProgress()
+                    PlaybackHolder.request = com.novabox.tv.ui.reminderRequest(r)
+                    startActivity(android.content.Intent(this, PlayerActivity::class.java))
+                    finish()
+                }
+            },
+            onClosed = onClosed,
+        )
     }
 
     /** Shown during a show's intro while the controls are hidden: OK jumps to the end of it. */
@@ -990,7 +1014,7 @@ class PlayerActivity : ComponentActivity() {
                     if (e.type == KeyEventType.KeyUp && okDown && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                         okDown = false; showMenu = true; return@onKeyEvent true
                     }
-                    if (e.type != KeyEventType.KeyDown || showMenu || showList || panel != null) return@onKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || showMenu || showList || panel != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
                         Key.LastChannel -> { jumpBack(); true }
                         Key.DirectionUp, Key.ChannelUp -> { zap(+1); true }
@@ -1024,6 +1048,13 @@ class PlayerActivity : ComponentActivity() {
                     onTracks = { panel = it },
                     onPrev = { zap(-1) }, onNext = { zap(+1) },
                     onClose = { finish() },
+                    onMulti = {
+                        // The stream is let go first: many portals allow only so many at once.
+                        liveChannel = null
+                        player.stop()
+                        MultiView.open(this@PlayerActivity, channel, if (req.direct) channels else null)
+                        finish()
+                    },
                 )
             }
             TrackPanelHost(panel, Modifier.align(Alignment.CenterEnd)) { panel = null; showMenu = false }
@@ -1044,6 +1075,20 @@ class PlayerActivity : ComponentActivity() {
             ) {
                 ChannelDrawer(channels, index, favs.map { it.id }.toSet(), onClose = { showList = false }) { i -> index = i; showList = false }
             }
+            // A guide reminder: "Watch now" changes channel here, in place.
+            Reminders(onLiveSwitch = { r ->
+                if (req.direct) return@Reminders false
+                var i = channels.indexOfFirst { it.id == r.channel.id }
+                if (i < 0) {
+                    val all = AppGraph.channels
+                    i = all.indexOfFirst { it.id == r.channel.id }
+                    channels = if (i >= 0) all else listOf(r.channel)
+                    if (i < 0) i = 0
+                }
+                showMenu = false; showList = false; panel = null
+                index = i
+                true
+            }) { if (!showMenu && !showList && panel == null) runCatching { rootFocus.requestFocus() } }
         }
     }
 
@@ -1072,6 +1117,7 @@ class PlayerActivity : ComponentActivity() {
         lastChannel: Channel?, audioChoices: Int, subtitleChoices: Int,
         onFav: () -> Unit, onList: () -> Unit, onLast: () -> Unit, onTracks: (Int) -> Unit,
         onPrev: () -> Unit, onNext: () -> Unit, onClose: () -> Unit,
+        onMulti: () -> Unit = {},
     ) {
         val first = remember { FocusRequester() }
         LaunchedEffect(menu) { if (menu) runCatching { first.requestFocus() } }
@@ -1111,6 +1157,8 @@ class PlayerActivity : ComponentActivity() {
                     // Always offered, so it's easy to find; the count shows when there's a choice of languages.
                     NovaButton(if (audioChoices > 1) "Audio ($audioChoices)" else "Audio", { onTracks(C.TRACK_TYPE_AUDIO) }, icon = AudioIcon)
                     if (subtitleChoices > 0) NovaButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }, icon = SubtitlesIcon)
+                    // Up to four channels at once.
+                    NovaButton("Multi-view", onMulti, icon = Icons.Filled.GridView)
                     // Just a heart: filled red when it's a favourite, outlined when not.
                     if (canFavourite) NovaButton("", onFav, icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null)
                 }

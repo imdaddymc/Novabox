@@ -82,7 +82,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val cf = rememberCategoryFocus()
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
-    val pre = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
+    val addedAt = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
+    val pre = addedAt + 1
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(210.dp).fillMaxHeight()) {
@@ -113,6 +114,16 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                             Text("Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.teal)
                         }
+                    }
+                }
+                // The newest titles on the whole portal.
+                if (cats.isNotEmpty()) item(key = AppViewModel.ADDED) {
+                    FocusSurface(
+                        onClick = { vm.selectedCategory[kind] = AppViewModel.ADDED; entry.enter(AppViewModel.ADDED) },
+                        onFocus = { vm.selectedCategory[kind] = AppViewModel.ADDED },
+                        selected = cat == AppViewModel.ADDED, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, addedAt, cat == AppViewModel.ADDED),
+                    ) { _ ->
+                        Text("Recently added", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 itemsIndexed(cats, key = { _, g -> g.id }) { i, g ->
@@ -341,6 +352,17 @@ fun episodeLength(portalMinutes: Int?, watched: WatchEntry?, showDuration: Strin
     return showDuration.takeIf { it.isNotBlank() }?.let { "~$it" }
 }
 
+/** "2026-12-03 18:22:05" → "Added 3 Dec" (or "Added today"); null if the portal gave no date. */
+internal fun addedLabel(added: String, now: Long = System.currentTimeMillis()): String? {
+    val d = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(added.take(10)) }.getOrNull() ?: return null
+    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    return when (day.format(d)) {
+        day.format(java.util.Date(now)) -> "Added today"
+        day.format(java.util.Date(now - 86_400_000L)) -> "Added yesterday"
+        else -> "Added " + java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(d)
+    }
+}
+
 internal fun formatMinutes(min: Int) = if (min >= 60) "${min / 60} h ${min % 60} min".replace(" 0 min", "") else "$min min"
 
 /** "12 min left", "1 h 5 min left". */
@@ -424,7 +446,8 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
             PosterCard(
                 title = item.name,
                 poster = item.poster,
-                subtitle = listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
+                subtitle = (if (cat == AppViewModel.ADDED) addedLabel(item.added) else null)
+                    ?: listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
                 onClick = { list.lastOpened = index; vm.openDetails(item) },
                 onWatchlist = saved.any { it.id == item.id && it.kind == item.kind },
                 favorite = favs.any { it.id == item.id && it.kind == item.kind },

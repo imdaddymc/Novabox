@@ -240,6 +240,10 @@ class AppViewModel : ViewModel() {
         /** Live TV pseudo-categories. */
         const val GUIDE = "__guide"
         const val RECENT = "__recent"
+        /** Films / Series: the newest titles on the portal. */
+        const val ADDED = "__added"
+        /** How many titles "Recently added" shows. */
+        const val ADDED_MAX = 60
     }
 
     fun loadEpg(c: Channel) {
@@ -302,6 +306,7 @@ class AppViewModel : ViewModel() {
         val l = list(kind, cat)
         if (l.loading || !l.hasMore) return
         l.loading = true
+        if (cat == ADDED) { loadRecentlyAdded(kind, l); return }
         viewModelScope.launch {
             try {
                 // A page can come back empty once shows are left out of Movies: keep going (up to 5 pages).
@@ -319,6 +324,40 @@ class AppViewModel : ViewModel() {
                 l.error = e.message
                 l.hasMore = false
             } finally {
+                l.loading = false
+            }
+        }
+    }
+
+    /**
+     * "Recently added": the newest titles across the portal, newest first. Films come from the
+     * whole Movies section; shows from the Series section and from show categories a portal files
+     * under Movies (one page of each), merged by the date the portal added them.
+     */
+    private fun loadRecentlyAdded(kind: VodKind, l: VodList) {
+        viewModelScope.launch {
+            try {
+                val c = client!!
+                val sources = mutableListOf<List<VodItem>>()
+                var page = 0
+                val all = mutableListOf<VodItem>()
+                while (all.size < ADDED_MAX && page < 4) {
+                    val p = runCatching { c.vodPage(kind, "*", ++page) }.getOrNull() ?: break
+                    all += p.items
+                    if (!p.hasMore || p.fetched == 0) break
+                }
+                sources += all
+                if (kind == VodKind.SERIES) {
+                    val showCats = categories[kind].orEmpty().filter { it.id.startsWith(StalkerClient.VOD_PREFIX) }.take(12)
+                    for (g in showCats) runCatching { c.vodPage(kind, g.id, 1).items }.getOrNull()?.let { sources += it }
+                }
+                l.items.clear()
+                l.items.addAll(newestFirst(sources, ADDED_MAX))
+                l.error = null
+            } catch (e: Exception) {
+                l.error = e.message
+            } finally {
+                l.hasMore = false
                 l.loading = false
             }
         }
@@ -865,4 +904,16 @@ class AppViewModel : ViewModel() {
             }
         }
     }
+}
+
+/**
+ * Merges lists that are each newest first into one: by the portal's "added" date when every title
+ * has one, else taking one from each list in turn. Each title once, at most [max].
+ */
+internal fun newestFirst(sources: List<List<VodItem>>, max: Int): List<VodItem> {
+    val mixed = mutableListOf<VodItem>()
+    var i = 0
+    while (sources.any { i < it.size }) { sources.forEach { s -> s.getOrNull(i)?.let(mixed::add) }; i++ }
+    val sorted = if (mixed.isNotEmpty() && mixed.all { it.added.isNotBlank() }) mixed.sortedByDescending { it.added } else mixed
+    return sorted.distinctBy { "${it.kind}-${it.id}" }.take(max)
 }

@@ -350,6 +350,7 @@ class StalkerClient(val profile: Profile) {
             episodes = eps,
             categoryId = o.optString("category_id", cat),
             source = kind,
+            added = o.optString("added").clean(),
         )
     }
 

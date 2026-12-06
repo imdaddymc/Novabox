@@ -1,6 +1,6 @@
 {
-  "versionCode": 34,
-  "versionName": "1.8.0",
-  "notes": "Reminders: OK on a later programme in the TV guide sets one; when it starts, a card offers Watch now. Multi-view: 2 to 4 live channels at once (live player menu → Multi-view), with sound from the picture you choose. Recently added at the top of Movies and Series.",
+  "versionCode": 35,
+  "versionName": "1.9.0",
+  "notes": "Best version: when your provider carries a channel or film more than once (SD, HD, 4K), Lodestar plays the best copy your TV can show and falls back if it won't play. Settings \u2192 Picture \u2192 Sharpen picture now has Off, Low, Medium and High, and is lighter on the TV.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

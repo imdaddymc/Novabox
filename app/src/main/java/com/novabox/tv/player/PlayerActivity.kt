@@ -240,7 +240,8 @@ class PlayerActivity : ComponentActivity() {
             .buildUpon().setForceHighestSupportedBitrate(settings.bestQuality)
             .apply { maxVideoSize(AppGraph.client?.profile?.resolution)?.let { (w, h) -> setMaxVideoSize(w, h) } }
             .build()
-        if (settings.sharpen && adopted == null) player.setVideoEffects(listOf(SharpenEffect()))
+        val sharpenLevel = settings.sharpenLevel
+        if (sharpenLevel > 0 && adopted == null) player.setVideoEffects(listOf(SharpenEffect(SharpenEffect.amountFor(sharpenLevel))))
         hdrSurface = settings.hdrOutput && displaySupportsHdr(this)
         mainListener = object : Player.Listener {
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -260,7 +261,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         player.addListener(mainListener!!)
-        sharpenOn = settings.sharpen
+        sharpenOn = sharpenLevel > 0 && adopted == null
         vodReq = req as? PlayRequest.Vod
 
         setContent {
@@ -320,6 +321,9 @@ class PlayerActivity : ComponentActivity() {
             WatchEntry(r.key, r.title, r.subtitle, r.poster, r.cmd, r.episode, r.direct, pos, dur, 0, ended || prev?.watched == true, r.item)
         )
     }
+
+    /** Best version: the name of the copy playing when it isn't the channel picked ("CP24 4K"). */
+    private var badgeNote by mutableStateOf("")
 
     /** Bumped on every new stream so the resolution tag shows once per stream. */
     private var streamSerial by mutableIntStateOf(0)
@@ -401,7 +405,7 @@ class PlayerActivity : ComponentActivity() {
                 val h = f?.height?.takeIf { it > 0 } ?: player.videoSize.height
                 if (!shown && w > 0 && h > 0) {
                     shown = true
-                    label = resolutionLabel(w, h)
+                    label = resolutionLabel(w, h) + badgeNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
                     shows++
                 }
             }
@@ -524,12 +528,22 @@ class PlayerActivity : ComponentActivity() {
             if (!ended && upNext == null) { fromCredits = true; upNext = n }
         }
 
+        // Best version: better copies of this film the portal also carries ("… - 4K"), tried first.
+        var copies by remember { mutableStateOf<List<String>>(emptyList()) }
+        var copyIndex by remember { mutableIntStateOf(0) }
         LaunchedEffect(req) {
             try {
                 val saved = req.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }
                 val startAt = req.startAtMs ?: saved?.takeIf { it.inProgress }?.positionMs ?: 0L
                 if (req.direct) play(req.cmd)
-                else play((AppGraph.client ?: error("Not connected")).vodLink(req.cmd, req.episode))
+                else {
+                    val client = AppGraph.client ?: error("Not connected")
+                    val better = betterFilmCopies(req)
+                    copies = better.map { it.cmd } + req.cmd
+                    copyIndex = 0
+                    badgeNote = better.firstOrNull()?.name.orEmpty()
+                    play(client.vodLink(copies.first(), req.episode))
+                }
                 if (startAt > 0) { player.seekTo(startAt); resumedAt = startAt }
                 status = null
                 // Slow portals can take seconds to answer: count the 5 s from now, not from opening.
@@ -572,7 +586,24 @@ class PlayerActivity : ComponentActivity() {
             val n = lookUpNext()?.await()
             if (n == null) finish() else { status = null; upNext = n }
         }
-        usePlayerError { status = "This video couldn't play: ${streamProblem(it)}. Press Back to return." }
+        usePlayerError {
+            // A better copy that won't play gives way to the next, then to the film as picked.
+            if (!req.direct && copyIndex < copies.size - 1) {
+                copyIndex++
+                val at = player.currentPosition.coerceAtLeast(0).takeIf { it > 0 } ?: resumedAt
+                status = "That copy isn't playing. Trying another…"
+                badgeNote = ""
+                scope.launch {
+                    runCatching {
+                        play((AppGraph.client ?: error("Not connected")).vodLink(copies[copyIndex], req.episode))
+                        if (at > 0) player.seekTo(at)
+                        status = null
+                    }.onFailure { status = "This video couldn't play: ${it.message}. Press Back to return." }
+                }
+                return@usePlayerError
+            }
+            status = "This video couldn't play: ${streamProblem(it)}. Press Back to return."
+        }
 
         fun poke() { controls = true; hideAt = System.currentTimeMillis() + 5000 }
         fun seek(deltaMs: Long) {
@@ -885,6 +916,23 @@ class PlayerActivity : ComponentActivity() {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    /**
+     * Best version, for films: asks the portal for the film's name and keeps better-quality copies of
+     * it (same name and year, "4K" or "FHD" in the title), best first. Gives up after 4 s so a slow
+     * search never holds up playback.
+     */
+    private suspend fun betterFilmCopies(req: PlayRequest.Vod): List<com.novabox.tv.data.VodItem> {
+        val item = req.item ?: return emptyList()
+        if (!AppGraph.settings.bestVariant || req.episode != null || item.kind != com.novabox.tv.data.VodKind.MOVIE) return emptyList()
+        if (req.cmd != item.cmd) return emptyList()
+        val client = AppGraph.client ?: return emptyList()
+        val query = com.novabox.tv.data.Variants.searchKey(item.name).takeIf { it.length >= 2 } ?: return emptyList()
+        val found = kotlinx.coroutines.withTimeoutOrNull(4000) {
+            runCatching { client.vodPage(com.novabox.tv.data.VodKind.MOVIE, "*", 1, query).items }.getOrNull()
+        } ?: return emptyList()
+        return com.novabox.tv.data.Variants.betterFilms(item, found, variantMaxRank(client.profile.resolution))
+    }
+
     // ---------------------------------------------------------------- live
 
     @Composable
@@ -914,6 +962,10 @@ class PlayerActivity : ComponentActivity() {
         // Free TV lists the same channel more than once (other feeds or qualities); when one feed
         // fails, the next one is tried before giving up.
         val triedFeeds = remember { mutableSetOf<String>() }
+        // Best version: the copies of this channel (SD, HD, 4K), best first, and which one is playing.
+        var copies by remember { mutableStateOf<List<Channel>>(emptyList()) }
+        var copyIndex by remember { mutableIntStateOf(0) }
+        val feed = copies.getOrNull(copyIndex) ?: channel
 
         LaunchedEffect(index) {
             val c = channel ?: return@LaunchedEffect
@@ -934,9 +986,16 @@ class PlayerActivity : ComponentActivity() {
             val before = AppGraph.recent.channels.value.firstOrNull()
             if (before != null && before.id != c.id) lastChannel = before
             AppGraph.recent.add(c)
+            val best = if (AppGraph.settings.bestVariant)
+                com.novabox.tv.data.Variants.forChannel(c, AppGraph.channels, variantMaxRank(AppGraph.client?.profile?.resolution))
+            else listOf(c)
+            copies = best; copyIndex = 0
+            badgeNote = best.first().takeIf { it.id != c.id }?.name.orEmpty()
             try {
                 val client = AppGraph.client ?: error("Not connected")
-                if (adoptedChannelId == c.id) adoptedChannelId = null else play(client.liveLink(c))
+                // The preview left playing is kept only when it's already the copy we want.
+                if (adoptedChannelId == c.id && best.first().id == c.id) adoptedChannelId = null
+                else { adoptedChannelId = null; play(client.liveLink(best.first())) }
                 status = null
                 epg = runCatching { client.shortEpg(c.id, 3) }.getOrDefault(emptyList())
             } catch (e: Exception) {
@@ -965,6 +1024,17 @@ class PlayerActivity : ComponentActivity() {
         }
         usePlayerError { code ->
             val c = channel ?: return@usePlayerError
+            // Best version: a copy that won't play (the TV can't decode it, or it's down) gives way
+            // to the next best before any retries.
+            if (!req.direct && copyIndex < copies.size - 1) {
+                val was = copies[copyIndex]
+                copyIndex++
+                val next = copies[copyIndex]
+                badgeNote = next.takeIf { it.id != c.id }?.name.orEmpty()
+                status = "${was.name} isn't playing. Trying ${next.name}…"
+                scope.launch { if (channel?.id == c.id) retune(next) }
+                return@usePlayerError
+            }
             // Free TV: another feed of the same channel is tried first.
             val backup = channels.takeIf { req.direct }?.firstOrNull { it.name.equals(c.name, ignoreCase = true) && it.cmd !in triedFeeds }
             if (backup != null) {
@@ -984,7 +1054,7 @@ class PlayerActivity : ComponentActivity() {
             status = "This stream isn't loading. Trying again ($retries of $MAX_RETRIES)…"
             // Some streams are HLS behind an address without .m3u8; the second try says so explicitly.
             val hls = req.direct && ("UNRECOGNIZED" in code || "PARSING" in code)
-            scope.launch { delay(2000); if (channel?.id == c.id) retune(c, forceHls = hls) }
+            scope.launch { delay(2000); if (channel?.id == c.id) retune(feed ?: c, forceHls = hls) }
         }
 
         fun zap(delta: Int) {
@@ -1063,7 +1133,14 @@ class PlayerActivity : ComponentActivity() {
                 StreamStuck(channel?.name.orEmpty(), why, Modifier.align(Alignment.Center),
                     onRetry = {
                         stuck = null; retries = 0
-                        channel?.let { c -> triedFeeds.clear(); triedFeeds += c.cmd; status = "Trying ${c.name} again…"; retune(c) }
+                        channel?.let { c ->
+                            triedFeeds.clear(); triedFeeds += c.cmd; status = "Trying ${c.name} again…"
+                            // From the best copy again: what failed may have been a passing hiccup.
+                            copyIndex = 0
+                            val f = copies.firstOrNull() ?: c
+                            badgeNote = f.takeIf { it.id != c.id }?.name.orEmpty()
+                            retune(f)
+                        }
                     },
                     onExit = { finish() })
             }

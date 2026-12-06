@@ -189,10 +189,15 @@ class SettingsStore(context: Context) {
     var skipIntros: Boolean
         get() = prefs.getBoolean("skipIntros", true)
         set(v) { prefs.edit().putBoolean("skipIntros", v).apply() }
-    /** A light sharpen filter for soft, low-quality channels. */
-    var sharpen: Boolean
-        get() = prefs.getBoolean("sharpen", false)
-        set(v) { prefs.edit().putBoolean("sharpen", v).apply() }
+    /** Sharpen filter strength: 0 off, 1 low, 2 medium, 3 high. (Before 1.9.0 it was on/off: on = medium.) */
+    var sharpenLevel: Int
+        get() = if (prefs.contains("sharpenLevel")) prefs.getInt("sharpenLevel", 0).coerceIn(0, 3)
+            else if (prefs.getBoolean("sharpen", false)) 2 else 0
+        set(v) { prefs.edit().putInt("sharpenLevel", v.coerceIn(0, 3)).apply() }
+    /** When the provider carries a channel or film more than once (SD, HD, 4K), play the best copy. */
+    var bestVariant: Boolean
+        get() = prefs.getBoolean("bestVariant", true)
+        set(v) { prefs.edit().putBoolean("bestVariant", v).apply() }
 
     companion object { const val SUBS_OFF = "off" }
 }

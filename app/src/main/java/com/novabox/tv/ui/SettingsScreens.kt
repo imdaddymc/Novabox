@@ -221,7 +221,8 @@ private fun PictureSection() {
     var best by remember { mutableStateOf(st.bestQuality) }
     var match by remember { mutableStateOf(st.matchFrameRate) }
     var hdr by remember { mutableStateOf(st.hdrOutput) }
-    var sharpen by remember { mutableStateOf(st.sharpen) }
+    var sharpen by remember { mutableStateOf(st.sharpenLevel) }
+    var variant by remember { mutableStateOf(st.bestVariant) }
     var skip by remember { mutableStateOf(st.skipIntros) }
     var preview by remember { mutableStateOf(st.livePreview) }
     SectionTitle("PICTURE AND PLAYBACK")
@@ -232,15 +233,20 @@ private fun PictureSection() {
     toggle("Best quality", best, "When a stream comes in several qualities, always play the highest. Turn off if it keeps buffering.") {
         best = !best; st.bestQuality = best
     }
+    toggle("Best version", variant, "Some providers carry the same channel or film more than once, like CP24, CP24 HD and CP24 4K. Lodestar plays the best one your TV can show, and falls back to the next if it won't play.") {
+        variant = !variant; st.bestVariant = variant
+    }
     toggle("Match frame rate", match, "Switches the TV to the video's frame rate, so films don't judder. The screen may go dark for a second.") {
         match = !match; st.matchFrameRate = match
     }
     toggle("HDR output", hdr, "Sends HDR films to the TV as HDR when the TV supports it.") {
         hdr = !hdr; st.hdrOutput = hdr
     }
-    toggle("Sharpen picture", sharpen, "A light sharpen filter for soft, low-quality channels. It can't add detail that isn't in the stream.") {
-        sharpen = !sharpen; st.sharpen = sharpen
-    }
+    val levels = listOf("Off", "Low", "Medium", "High")
+    NovaButton("Sharpen picture: ${levels[sharpen]}", { sharpen = (sharpen + 1) % levels.size; st.sharpenLevel = sharpen },
+        icon = if (sharpen > 0) Icons.Filled.Check else Icons.Filled.Close)
+    Text("A light sharpen filter for soft 720p and 1080p channels, run on the TV's graphics chip. It can't add detail that isn't in the stream, and 4K is left alone. If the picture stutters, turn it down or off; your TV's own Sharpness setting costs nothing.",
+        fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
     toggle("Skip intro and credits", skip, "After two or three episodes of a show, Lodestar recognises its intro and end credits by their sound. It then offers Skip intro, and the next episode when the credits start. It all stays on this TV.") {
         skip = !skip; st.skipIntros = skip
     }

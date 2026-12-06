@@ -96,7 +96,7 @@ private fun DebridLink(vm: AppViewModel) {
             AppViewModel.DebridLogin.Starting -> NovaButton("Getting a code…", {}, fm, icon = Icons.Filled.Refresh)
             is AppViewModel.DebridLogin.Waiting -> {
                 Column(
-                    Modifier.background(Palette.bg2, RoundedCornerShape(18.dp)).padding(horizontal = 40.dp, vertical = 26.dp),
+                    Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 40.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("On your phone or computer, go to", color = Palette.muted, fontSize = 16.sp)
@@ -258,7 +258,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         // Right: seasons and files of the open torrent card, or the episodes / film of a download card
         val panelWidth by animateDpAsState(if (sideOpen) 290.dp else 340.dp, label = "debridPanel")
         Column(Modifier.width(panelWidth).fillMaxHeight().padding(top = 26.dp)) {
-            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(20.dp)) {
+            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(20.dp)) {
                 vm.debridPlayStatus?.let {
                     Text(it, fontSize = 14.sp, color = if (it.startsWith("Getting")) Palette.accent else Palette.danger)
                     Spacer(Modifier.height(12.dp))
@@ -336,7 +336,7 @@ private fun PlayRow(title: String, detail: String, modifier: Modifier = Modifier
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(detail, fontSize = 12.sp, color = if (foc) Color(0xFF39425A) else Palette.muted, maxLines = 1)
+                Text(detail, fontSize = 12.sp, color = if (foc) Palette.onFocusMuted else Palette.muted, maxLines = 1)
             }
         }
     }
@@ -383,7 +383,7 @@ private fun DebridCard(vm: AppViewModel, name: String, detail: String, selected:
             // Room for two lines of title so names aren't cut short
             Column(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 15.sp)
-                Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = if (focused) Color(0xFF39425A) else Palette.muted)
+                Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = if (focused) Palette.onFocusMuted else Palette.muted)
             }
         }
     }
@@ -442,7 +442,7 @@ private fun SideItem(
                 Spacer(Modifier.width(10.dp))
                 Text(label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     color = if (muted && !f) Palette.muted else Color.Unspecified)
-                if (count != null) Text(count.toString(), fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)
+                if (count != null) Text(count.toString(), fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
             }
         }
     }

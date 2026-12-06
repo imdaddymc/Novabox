@@ -418,7 +418,7 @@ class MultiViewActivity : ComponentActivity() {
         val fr = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(80); runCatching { fr.requestFocus() } }
         Dialog(onDismissRequest = onDismiss) {
-            Column(Modifier.width(420.dp).background(Palette.bg2, RoundedCornerShape(18.dp)).padding(24.dp)) {
+            Column(Modifier.width(420.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Logo(c.logo, c.name, 40.dp)
                     Spacer(Modifier.width(12.dp))
@@ -458,7 +458,7 @@ class MultiViewActivity : ComponentActivity() {
         LaunchedEffect(Unit) { delay(80); runCatching { firstCat.requestFocus() } }
         Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Row(
-                Modifier.width(820.dp).fillMaxHeight(0.86f).background(Palette.bg2, RoundedCornerShape(18.dp)).padding(22.dp).onBackKey(onDismiss),
+                Modifier.width(820.dp).fillMaxHeight(0.86f).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(22.dp).onBackKey(onDismiss),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.width(240.dp).fillMaxHeight()) {
@@ -472,7 +472,7 @@ class MultiViewActivity : ComponentActivity() {
                             ) { f ->
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(title, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.size}", fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)
+                                    Text("${list.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
                                 }
                             }
                         }

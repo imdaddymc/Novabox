@@ -158,7 +158,7 @@ private fun ChannelTile(c: Channel, compact: Boolean = false, onFocus: () -> Uni
 @Composable
 private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>?, active: Boolean, video: Boolean) {
     androidx.compose.runtime.LaunchedEffect(c.id) { vm.loadEpg(c) }
-    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(16.dp)) {
         if (watching != null) NowPlayingBox(watching.first, watching.second)
         else if (video) LivePreview(c, active)
         if (video) Spacer(Modifier.height(12.dp))
@@ -192,7 +192,7 @@ private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channe
 /** Beside the favourite films and series: what the highlighted one is about. */
 @Composable
 private fun VodSummary(v: VodItem) {
-    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(20.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(20.dp)) {
         Text(v.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val facts = listOf(v.year, v.duration, v.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }.orEmpty()).filter { it.isNotBlank() }
         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 14.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
@@ -268,7 +268,7 @@ fun TextInputDialog(
     val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() }; kb?.show() }
     Dialog(onDismissRequest = { onValue(value.text); onDismiss() }) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp).width(620.dp)) {
+        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(620.dp)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.padding(8.dp))
             OutlinedTextField(

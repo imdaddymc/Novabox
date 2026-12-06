@@ -88,7 +88,7 @@ private fun CheckRow(n: Int, c: CheckResult) {
         CheckState.PENDING -> "$n" to Palette.muted
     }
     Row(
-        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(colour.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {

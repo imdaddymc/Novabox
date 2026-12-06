@@ -102,6 +102,18 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         }
     }
 
+    // The full-screen TV guide covers the tab bar; leaving it lands back on the Live TV tab.
+    var wasGuide by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.guideOpen) {
+        if (vm.guideOpen) wasGuide = true
+        else if (wasGuide) { kotlinx.coroutines.delay(60); runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
+    }
+    if (vm.guideOpen && vm.tab == HomeTab.LIVE && vm.client != null) {
+        GuideFullScreen(vm, onPlay)
+        UpdateReadyDialog(vm)
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 14.dp),
@@ -113,8 +125,8 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                 modifier = Modifier.size(40.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Row(
-                Modifier.weight(1f).onFocusChanged { tabsFocused = it.hasFocus }
+            Box(Modifier.weight(1f)) { Row(
+                Modifier.onFocusChanged { tabsFocused = it.hasFocus }
                     // Tabs change only when the user moves along the bar. If focus lands on a tab
                     // for another reason (the focused button vanished), it is sent back to the
                     // current tab instead of silently switching pages.
@@ -127,7 +139,9 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                         true
                     }
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .background(Palette.glass, RoundedCornerShape(50))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 vm.visibleTabs.forEach { t ->
@@ -154,7 +168,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                         }
                     }
                 }
-            }
+            } }
             Clock()
         }
         UpdateReadyDialog(vm)

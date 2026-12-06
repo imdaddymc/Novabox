@@ -727,7 +727,7 @@ class PlayerActivity : ComponentActivity() {
             onPlay()
         }
         Column(
-            modifier.padding(40.dp).width(420.dp).background(Color(0xF00A0E18), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            modifier.padding(40.dp).width(420.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
                 .padding(22.dp).onBackKey(onCancel)
         ) {
             Text("UP NEXT", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
@@ -763,7 +763,7 @@ class PlayerActivity : ComponentActivity() {
         LaunchedEffect(type) { delay(60); runCatching { first.requestFocus() } }
         val focusIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
         Column(
-            Modifier.width(400.dp).fillMaxHeight().background(Color(0xF00A0E18)).padding(24.dp).onBackKey(onClose)
+            Modifier.width(400.dp).fillMaxHeight().background(Color(0xF0111641)).padding(24.dp).onBackKey(onClose)
         ) {
             Text(if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
@@ -817,7 +817,7 @@ class PlayerActivity : ComponentActivity() {
         LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
                 .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
         ) {
             Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1175,7 +1175,7 @@ class PlayerActivity : ComponentActivity() {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
         Column(
-            modifier.width(560.dp).background(Color(0xF00A0E18), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(26.dp),
+            modifier.width(560.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp),
         ) {
             Text("${name.ifBlank { "This channel" }} isn't loading", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -1202,7 +1202,7 @@ class PlayerActivity : ComponentActivity() {
         val next = epg.getOrNull(epg.indexOf(now) + 1)
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
                 // Wide margins: many TVs crop the picture's edges (overscan).
                 .padding(start = 80.dp, end = 80.dp, top = 60.dp, bottom = 44.dp)
         ) {
@@ -1251,7 +1251,7 @@ class PlayerActivity : ComponentActivity() {
         val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 4).coerceAtLeast(0))
         val fr = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(50); runCatching { fr.requestFocus() } }
-        Column(Modifier.width(440.dp).fillMaxHeight().background(Color(0xF00A0E18)).padding(20.dp).onBackKey(onClose)) {
+        Column(Modifier.width(440.dp).fillMaxHeight().background(Color(0xF0111641)).padding(20.dp).onBackKey(onClose)) {
             Text("Channels", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {

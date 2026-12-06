@@ -96,11 +96,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
                         onFocus = { vm.selectedCategory[kind] = CONTINUE },
-                        selected = cat == CONTINUE, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == CONTINUE),
+                        selected = cat == CONTINUE, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == CONTINUE),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue watching", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("${resume.size}", fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.teal)
+                            Text("${resume.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.teal)
                         }
                     }
                 }
@@ -108,11 +108,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = WATCHLIST; entry.enter(WATCHLIST) },
                         onFocus = { vm.selectedCategory[kind] = WATCHLIST },
-                        selected = cat == WATCHLIST, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, if (showContinue) 1 else 0, cat == WATCHLIST),
+                        selected = cat == WATCHLIST, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, if (showContinue) 1 else 0, cat == WATCHLIST),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.teal)
+                            Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.teal)
                         }
                     }
                 }
@@ -121,7 +121,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = AppViewModel.ADDED; entry.enter(AppViewModel.ADDED) },
                         onFocus = { vm.selectedCategory[kind] = AppViewModel.ADDED },
-                        selected = cat == AppViewModel.ADDED, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, addedAt, cat == AppViewModel.ADDED),
+                        selected = cat == AppViewModel.ADDED, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, addedAt, cat == AppViewModel.ADDED),
                     ) { _ ->
                         Text("Recently added", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), fontWeight = FontWeight.SemiBold)
                     }
@@ -130,7 +130,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = g.id; entry.enter(g.id) },
                         onFocus = { vm.selectedCategory[kind] = g.id },
-                        selected = g.id == cat, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().categoryItem(cf, pre + i, g.id == cat),
+                        selected = g.id == cat, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, pre + i, g.id == cat),
                     ) { _ ->
                         Text(g.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
                     }
@@ -490,8 +490,8 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Palette.bg, Palette.bg.copy(alpha = 0.85f), Color.Transparent))))
         Row(Modifier.fillMaxSize().padding(56.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-            Box(Modifier.width(280.dp).clip(RoundedCornerShape(16.dp)).background(Palette.card).aspectPoster(), contentAlignment = Alignment.Center) {
-                Text(item.name.take(1), fontSize = 64.sp, color = Palette.muted)
+            Box(Modifier.width(280.dp).clip(RoundedCornerShape(22.dp)).background(posterBrush(item.name)).aspectPoster(), contentAlignment = Alignment.Center) {
+                Text(item.name.take(1), fontSize = 64.sp, color = Color(0x99FFFFFF), fontWeight = FontWeight.ExtraBold)
                 if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -596,11 +596,11 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                                 Text(
                                                     when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> "EP" },
                                                     fontSize = 11.sp, fontWeight = if (w != null) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (f) Color(0xFF39425A) else if (w?.watched == true || w?.inProgress == true) Palette.teal else Palette.muted,
+                                                    color = if (f) Palette.onFocusMuted else if (w?.watched == true || w?.inProgress == true) Palette.teal else Palette.muted,
                                                 )
                                                 Text("$ep", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                                 episodeLength(season.episodeMinutes[ep], w, item.duration)?.let {
-                                                    Text(it, fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted, maxLines = 1)
+                                                    Text(it, fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1)
                                                 }
                                                 Spacer(Modifier.height(10.dp))
                                                 Box(Modifier.fillMaxWidth().height(4.dp)) {

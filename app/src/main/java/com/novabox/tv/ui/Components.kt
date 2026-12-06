@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -53,18 +54,27 @@ import androidx.tv.material3.darkColorScheme
 import coil.compose.AsyncImage
 
 object Palette {
-    val bg = Color(0xFF0A0E18)
-    val bg2 = Color(0xFF111829)
-    val card = Color(0xFF172036)
-    val cardFocused = Color(0xFFEEF2FF)
-    val accent = Color(0xFF5B8CFF)
+    // "Night sky" (1.10.0): deep indigo with blue/violet light, the gold of the Lodestar star as a highlight.
+    val bg = Color(0xFF070A1E)
+    val bg2 = Color(0xFF11163A)
+    val card = Color(0xFF1A2052)
+    val cardFocused = Color(0xFFF3F5FF)
+    val accent = Color(0xFF6B7CFF)
+    val violet = Color(0xFF8E5CF7)
+    val magenta = Color(0xFFD5479B)
     val teal = Color(0xFF3DDCCA)
     val gold = Color(0xFFFFC857)
     /** Favourites are hearts everywhere (matching the Favourites tab); stars are only for ratings. */
     val heart = Color(0xFFFF5C7A)
-    val text = Color(0xFFE8ECF7)
-    val muted = Color(0xFF8A94AD)
+    val text = Color(0xFFEDEFFF)
+    val muted = Color(0xFF99A1CC)
     val danger = Color(0xFFFF6B6B)
+    /** Text on a focused (light) surface: secondary lines. */
+    val onFocusMuted = Color(0xFF414A78)
+    /** The highlighted pill: the chosen category, the tab you're on. */
+    val pill = Brush.horizontalGradient(listOf(Color(0xFF4F6BFF), Color(0xFF7A5CFA)))
+    /** A soft panel, a little lighter than the background. */
+    val glass = Color(0xCC141A44)
 }
 
 @Composable
@@ -91,7 +101,7 @@ fun NovaTheme(content: @Composable () -> Unit) {
     }
 }
 
-val Shape12 = RoundedCornerShape(12.dp)
+val Shape12 = RoundedCornerShape(16.dp)
 
 /**
  * The basic focusable building block. Everything in the app is reachable with
@@ -121,15 +131,15 @@ fun FocusSurface(
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Palette.accent.copy(alpha = 0.28f) else container,
+            containerColor = if (selected) Palette.accent.copy(alpha = 0.55f) else container,
             contentColor = Palette.text,
             focusedContainerColor = Palette.cardFocused,
             focusedContentColor = Color(0xFF0A0E18),
             pressedContainerColor = Palette.accent,
         ),
         border = ClickableSurfaceDefaults.border(
-            border = if (selected) Border(BorderStroke(1.dp, Palette.accent.copy(alpha = 0.7f)), shape = shape) else Border.None,
-            focusedBorder = Border(BorderStroke(2.dp, Palette.accent), shape = shape),
+            border = if (selected) Border(BorderStroke(1.dp, Color(0xFFB7C1FF).copy(alpha = 0.6f)), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(2.dp, Palette.gold), shape = shape),
         ),
     ) {
         content(focused)
@@ -170,14 +180,14 @@ fun NovaButton(
 fun SectionTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text, modifier = modifier.padding(bottom = 10.dp), maxLines = maxLines, softWrap = maxLines == Int.MAX_VALUE,
-        color = Palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
+        color = Color(0xFFAEB6FF), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp,
     )
 }
 
 @Composable
-fun Logo(url: String, name: String, size: Dp, modifier: Modifier = Modifier) {
+fun Logo(url: String, name: String, size: Dp, modifier: Modifier = Modifier, tile: Boolean = true) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF222C45)),
+        modifier.size(size).clip(RoundedCornerShape(10.dp)).then(if (tile) Modifier.background(Brush.linearGradient(listOf(Color(0xFF2C3780), Color(0xFF1C2259)))) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         // The portal's logo first; if it has none or it doesn't load, one found by the channel's name.
@@ -217,12 +227,10 @@ fun PosterCard(
     FocusSurface(onClick = onClick, modifier = modifier, focusedScale = 1.07f, onFocus = onFocus, onLongClick = onLongClick) { focused ->
         Column {
             Box(
-                Modifier.fillMaxWidth().aspectPoster().background(
-                    Brush.verticalGradient(listOf(Color(0xFF26324F), Color(0xFF151D30)))
-                ),
+                Modifier.fillMaxWidth().aspectPoster().background(posterBrush(title)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(title.take(1).uppercase(), fontSize = 42.sp, color = Palette.muted, fontWeight = FontWeight.Bold)
+                Text(title.take(1).uppercase(), fontSize = 42.sp, color = Color(0x99FFFFFF), fontWeight = FontWeight.ExtraBold)
                 if (poster.isNotBlank()) {
                     AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
@@ -244,7 +252,7 @@ fun PosterCard(
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(
                     subtitle.ifBlank { " " }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-                    color = if (focused) Color(0xFF39425A) else Palette.muted,
+                    color = if (focused) Palette.onFocusMuted else Palette.muted,
                 )
             }
         }
@@ -252,6 +260,16 @@ fun PosterCard(
 }
 
 fun Modifier.aspectPoster() = this.aspectRatio(2f / 3f)
+
+/** Behind a poster (and instead of one that hasn't loaded): a night-sky colour picked by title. */
+fun posterBrush(title: String): Brush {
+    val pairs = listOf(
+        Color(0xFF3D4FE0) to Color(0xFF1B1F5C), Color(0xFF6A3FD6) to Color(0xFF221A5E),
+        Color(0xFFB03F93) to Color(0xFF2A1A5A), Color(0xFF2E6BD9) to Color(0xFF15204F),
+    )
+    val (a, b) = pairs[Math.floorMod(title.hashCode(), pairs.size)]
+    return Brush.linearGradient(listOf(a, b))
+}
 
 @Composable
 fun CenterMessage(text: String, modifier: Modifier = Modifier) {
@@ -262,10 +280,17 @@ fun CenterMessage(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ScreenBackground(content: @Composable BoxScope.() -> Unit) {
+    // A night sky: deep indigo, with blue light from the top right and violet from the bottom left.
+    // Plain gradients, drawn once per frame without blur, so it costs a weak TV GPU next to nothing.
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFF0D1324), Palette.bg, Color(0xFF0B1220)))
-        ),
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B1030), Palette.bg, Color(0xFF080A1C))))
+            .drawBehind {
+                drawRect(Brush.radialGradient(listOf(Color(0x553D5BFF), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.82f, -size.height * 0.05f), radius = size.width * 0.55f))
+                drawRect(Brush.radialGradient(listOf(Color(0x337A3CF0), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.05f, size.height * 1.05f), radius = size.width * 0.45f))
+            },
         content = content,
     )
 }
@@ -274,7 +299,7 @@ fun ScreenBackground(content: @Composable BoxScope.() -> Unit) {
 fun Chip(text: String, modifier: Modifier = Modifier) {
     Text(
         text, fontSize = 13.sp, color = Palette.text,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = modifier.clip(RoundedCornerShape(50)).background(Color(0x406B7CFF)).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
 

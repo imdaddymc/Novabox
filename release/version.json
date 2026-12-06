@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "1.9.0",
-  "notes": "Best version: when your provider carries a channel or film more than once (SD, HD, 4K), Lodestar plays the best copy your TV can show and falls back if it won't play. Settings \u2192 Picture \u2192 Sharpen picture now has Off, Low, Medium and High, and is lighter on the TV.",
+  "versionCode": 36,
+  "versionName": "1.10.0",
+  "notes": "A new look: deeper night-sky colours, rounded pills and colourful highlights across the app. The TV guide now opens full screen with categories down the side, a big header for the programme you're on, a Today time picker and colourful programme blocks (the pink part shows how much has already aired). Also includes 1.9.0: the best copy of a channel or film, and sharpen levels.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

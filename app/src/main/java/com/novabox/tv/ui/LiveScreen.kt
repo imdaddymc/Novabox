@@ -99,7 +99,7 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null, Modifier.categoryItem(cf, 0, vm.selectedGenre == null), onOpen = { entry.enter(null) }) { vm.selectedGenre = null }
                 }
                 item {
-                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem).categoryItem(cf, 1, vm.selectedGenre == AppViewModel.GUIDE), onOpen = { runCatching { guideEntry.requestFocus() } }) { vm.selectedGenre = AppViewModel.GUIDE }
+                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem).categoryItem(cf, 1, vm.selectedGenre == AppViewModel.GUIDE), onOpen = { vm.guideOpen = true }) { vm.selectedGenre = AppViewModel.GUIDE }
                 }
                 val recentCount = recent.count { r -> vm.channels.any { it.id == r.id } }
                 if (recentCount > 0) item {
@@ -118,7 +118,7 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         }
 
         if (vm.selectedGenre == AppViewModel.GUIDE) {
-            TvGuide(vm, list, play, Modifier.weight(1f).backToCategory(cf), guideEntry, onLeave = { runCatching { guideItem.requestFocus() }.isSuccess })
+            GuideTeaser(vm, Modifier.weight(1f).backToCategory(cf), guideEntry) { PreviewPlayer.stop(); vm.guideOpen = true }
             return@Row
         }
 
@@ -145,7 +145,7 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 c.number.toString(), modifier = Modifier.width(44.dp), fontSize = 13.sp,
-                                color = if (f) Color(0xFF39425A) else Palette.muted,
+                                color = if (f) Palette.onFocusMuted else Palette.muted,
                             )
                             Logo(c.logo, c.name, 36.dp)
                             Spacer(Modifier.width(12.dp))
@@ -153,7 +153,12 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                                 Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 val now = vm.epg[c.id]?.currentProgramme()
                                 if (now != null) {
-                                    Text(now.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)
+                                    Text(now.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
+                                    // How far through it is, in the guide's colours.
+                                    if (now.isLive()) Box(Modifier.padding(top = 4.dp).fillMaxWidth(0.6f).height(3.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
+                                        Box(Modifier.fillMaxWidth(now.progress().coerceIn(0.03f, 1f)).height(3.dp).background(
+                                            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Palette.magenta, Palette.violet)), RoundedCornerShape(2.dp)))
+                                    }
                                 }
                             }
                             if (isFav) FavMark(true, 18.dp, tint = if (f) null else Palette.heart)
@@ -177,12 +182,53 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     }
 }
 
+/** Beside the "TV guide" category: what's on now on a few channels, and the button that opens the guide. */
+@Composable
+private fun GuideTeaser(vm: AppViewModel, modifier: Modifier, open: androidx.compose.ui.focus.FocusRequester, onOpen: () -> Unit) {
+    val fmt = rememberTimeFormat()
+    val sample = vm.channels.take(5)
+    sample.forEach { c -> LaunchedEffect(c.id) { vm.loadGuide(c) } }
+    Column(modifier.fillMaxHeight().padding(top = 26.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(
+                androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF2B3690), Color(0xFF3B2A8C), Color(0xFF1A1F55))),
+                RoundedCornerShape(24.dp),
+            ).padding(28.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("TV Guide", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Every channel on one time line. Set reminders on what's coming up.",
+                        fontSize = 15.sp, color = Color(0xFFC9CEF5), maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                }
+                Spacer(Modifier.width(16.dp))
+                NovaButton("Open TV guide", onOpen, Modifier.focusRequester(open), icon = Icons.Filled.PlayArrow, primary = true)
+            }
+            Spacer(Modifier.height(18.dp))
+            sample.forEach { c ->
+                val e = vm.epg[c.id]?.firstOrNull { it.isLive() }
+                Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Logo(c.logo, c.name, 34.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(c.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
+                    Box(Modifier.weight(1f).height(30.dp).background(Color(0x33FFFFFF), RoundedCornerShape(50))) {
+                        if (e != null) Box(Modifier.fillMaxWidth(e.progress().coerceIn(0.04f, 1f)).fillMaxHeight().background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFC2418F), Color(0xFF7A4BE0))), RoundedCornerShape(50)))
+                        Text(e?.let { "${it.title}  ·  until ${fmt.format(Date(it.end))}" } ?: "…", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GenreItem(title: String, count: Int?, selected: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit = {}, onSelect: () -> Unit) {
-    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, modifier = modifier.fillMaxWidth()) { f ->
+    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = modifier.fillMaxWidth()) { f ->
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            if (count != null) Text(count.toString(), fontSize = 12.sp, color = if (f) Color(0xFF39425A) else Palette.muted)
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold)
+            if (count != null) Text(count.toString(), fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
         }
     }
 }
@@ -193,7 +239,7 @@ private fun ChannelInfo(vm: AppViewModel, c: Channel, isFav: Boolean, previewOn:
     LaunchedEffect(c.id) { vm.loadEpg(c) }
     val preview = previewOn || watching != null
     Column(
-        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(16.dp)).padding(if (preview) 16.dp else 22.dp)
+        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(if (preview) 16.dp else 22.dp)
     ) {
         if (watching != null) {
             // The channel left playing stays on while browsing; OK on a channel switches.

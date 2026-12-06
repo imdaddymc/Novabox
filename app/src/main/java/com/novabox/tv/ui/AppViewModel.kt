@@ -220,12 +220,23 @@ class AppViewModel : ViewModel() {
 
     fun channelsFor(genreId: String?): List<Channel> = when (genreId) {
         null, GUIDE -> channels
+        FAVS -> AppGraph.favorites.channels.value.mapNotNull { f -> channels.firstOrNull { it.id == f.id } }
         RECENT -> AppGraph.recent.channels.value.mapNotNull { r -> channels.firstOrNull { it.id == r.id } }
         else -> channels.filter { it.genreId == genreId }
     }
 
     private val guideAsked = mutableSetOf<String>()
     private val guideLimit = kotlinx.coroutines.sync.Semaphore(4)
+
+    /** The full-screen TV guide is open (over the Live tab), showing [guideGenre]'s channels. */
+    var guideOpen by mutableStateOf(false)
+    var guideGenre by mutableStateOf<String?>(null)
+
+    /** Fetches the guide again for [list]'s channels (the guide's refresh button). */
+    fun refreshGuide(list: List<Channel>) {
+        list.forEach { guideAsked.remove(it.id) }
+        list.take(60).forEach { loadGuide(it) }
+    }
 
     /** Loads a longer guide for one row of the TV guide; a few channels at a time. */
     fun loadGuide(c: Channel) {
@@ -240,6 +251,7 @@ class AppViewModel : ViewModel() {
         /** Live TV pseudo-categories. */
         const val GUIDE = "__guide"
         const val RECENT = "__recent"
+        const val FAVS = "__favs"
         /** Films / Series: the newest titles on the portal. */
         const val ADDED = "__added"
         /** How many titles "Recently added" shows. */

@@ -70,7 +70,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 items(profiles, key = { it.id }) { p ->
                     val active = p.id == vm.activeProfile?.id
                     Column(
-                        Modifier.fillMaxWidth().background(if (active) Palette.accent.copy(alpha = 0.15f) else Palette.bg2, RoundedCornerShape(14.dp)).padding(18.dp),
+                        Modifier.fillMaxWidth().background(if (active) Palette.accent.copy(alpha = 0.15f) else Palette.bg2, RoundedCornerShape(22.dp)).padding(18.dp),
                     ) {
                         Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
                             Text(p.name.ifBlank { "Unnamed profile" } + if (active) "  · active" else "", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -90,7 +90,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
         Column(
-            Modifier.width(360.dp).fillMaxHeight().background(Palette.bg2, RoundedCornerShape(16.dp))
+            Modifier.width(360.dp).fillMaxHeight().background(Palette.bg2, RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState()).padding(22.dp)
         ) {
             SyncSection(vm)
@@ -319,7 +319,7 @@ fun UpdateReadyDialog(vm: AppViewModel) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = { vm.postponeReadyUpdate() }) {
-        Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp)) {
+        Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
             Text("Lodestar $version is ready", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text("It downloaded automatically. Install it now? Lodestar closes to update; your profiles and favourites are kept.", fontSize = 14.sp, color = Palette.muted)
@@ -337,7 +337,7 @@ fun ConfirmDialog(title: String, onYes: () -> Unit, onNo: () -> Unit, yesLabel: 
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onNo) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp)) {
+        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = RowGap) {
@@ -353,7 +353,7 @@ fun InfoDialog(message: String, onDismiss: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp).width(460.dp)) {
+        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(460.dp)) {
             Text(message, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))
             NovaButton("OK", onDismiss, Modifier.focusRequester(fr), primary = true)
@@ -372,7 +372,7 @@ fun VpnPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(found) { if (found != null) { kotlinx.coroutines.delay(50); runCatching { fr.requestFocus() } } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(18.dp)).padding(28.dp).width(460.dp)) {
+        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(460.dp)) {
             Text("Choose your VPN app", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
@@ -542,7 +542,7 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
 private fun FieldRow(label: String, value: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), focusedScale = 1.02f) { focused ->
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 15.sp, modifier = Modifier.width(200.dp), color = if (focused) Color(0xFF39425A) else Palette.muted)
+            Text(label, fontSize = 15.sp, modifier = Modifier.width(200.dp), color = if (focused) Palette.onFocusMuted else Palette.muted)
             Text(
                 value.ifBlank { hint }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (value.isBlank()) (if (focused) Color(0xFF6A7390) else Palette.muted.copy(alpha = 0.6f)) else Color.Unspecified,

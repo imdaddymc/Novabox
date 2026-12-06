@@ -1,6 +1,6 @@
 {
-  "versionCode": 36,
-  "versionName": "1.10.0",
-  "notes": "A new look: deeper night-sky colours, rounded pills and colourful highlights across the app. The TV guide now opens full screen with categories down the side, a big header for the programme you're on, a Today time picker and colourful programme blocks (the pink part shows how much has already aired). Also includes 1.9.0: the best copy of a channel or film, and sharpen levels.",
+  "versionCode": 37,
+  "versionName": "2.0",
+  "notes": "Lodestar 2.0: a whole new look, with night-sky colours, rounded pills and colourful highlights. The TV guide now opens full screen with categories down the side, a big header for the programme you're on, a Today time picker and colourful programme blocks. Plus: plays the best copy of a channel or film (SD, HD, 4K) and adds sharpen levels.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 40,
-  "versionName": "2.0.3",
-  "notes": "Lodestar 2.0.3: TV show episodes that say their format isn't supported now try other ways to play (another link, another file, without sharpening) before giving up. Back in Movies and Series always returns to the category you were in, and moving left from the shows no longer jumps to the first category.",
+  "versionCode": 41,
+  "versionName": "2.0.4",
+  "notes": "Lodestar 2.0.4: episodes and films that the TV couldn't decode now try the TV's other decoders, software sound decoding (AC-3, E-AC-3, DTS, TrueHD) and the full-screen picture surface before giving up. If one still fails, the message names the format.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

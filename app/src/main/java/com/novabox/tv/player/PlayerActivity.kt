@@ -213,14 +213,18 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(headers - "User-Agent")
         val buffer = AppGraph.settings.bufferSeconds * 1000
         // The decoded sound also goes past the intro/credits listener (see SkipTap).
-        val renderers = object : DefaultRenderersFactory(applicationContext) {
+        val renderers = (object : DefaultRenderersFactory(applicationContext) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(skipTap)))
                     .build()
-        }
+        })
+            // 2.0.4: a decoder the TV won't start gives way to the next one (software included), and
+            // sound the TV can't decode itself goes through FFmpeg.
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         // OK on the channel left playing behind the Live tab takes its player back, without re-tuning.
         val adopted = (req as? PlayRequest.Live)?.takeIf { !it.direct }?.let { com.novabox.tv.ui.LiveHandoff.take(it.channels.getOrNull(it.index)?.id) }
         if (adopted != null) adoptedChannelId = req.let { it as PlayRequest.Live }.channels[req.index].id
@@ -280,6 +284,10 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private var sharpenOn = false
+    /** What the last decoder failure was about (e.g. "video/hevc"), shown with the error. */
+    private var lastErrorDetail = ""
+    /** Play on a SurfaceView instead of a TextureView (some decoders, e.g. Dolby Vision, only start on one). */
+    private var forceSurface by androidx.compose.runtime.mutableStateOf(false)
     /** The stream address last handed to the player. */
     private var lastUrl = ""
     private var mainListener: Player.Listener? = null
@@ -442,6 +450,25 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private fun detailed(code: String) = code.removePrefix("ERROR_CODE_") + lastErrorDetail.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
+
+    /** The format a decoder failed on, from the error's causes: "video/hevc 3840x2160" and the like. */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun decoderDetail(error: PlaybackException): String {
+        var t: Throwable? = error
+        while (t != null) {
+            if (t is androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException) {
+                android.util.Log.w("NovaPlay", "decoder init failed: ${t.mimeType} ${t.codecInfo?.name} ${t.diagnosticInfo}")
+                return listOfNotNull(t.mimeType, t.codecInfo?.name).joinToString(" ")
+            }
+            if (t is androidx.media3.exoplayer.ExoPlaybackException && t.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER) {
+                t.rendererFormat?.let { f -> return listOfNotNull(f.sampleMimeType, f.codecs, if (f.width > 0) "${f.width}x${f.height}" else null).joinToString(" ") }
+            }
+            t = t.cause
+        }
+        return ""
+    }
+
     @Composable
     private fun usePlayerError(onError: (String) -> Unit) {
         // The listener lives for the whole screen, so it must call the latest handler: an old one
@@ -457,6 +484,7 @@ class PlayerActivity : ComponentActivity() {
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                         player.seekToDefaultPosition(); player.prepare(); return
                     }
+                    lastErrorDetail = decoderDetail(error)
                     handler(error.errorCodeName)
                 }
             }
@@ -618,39 +646,44 @@ class PlayerActivity : ComponentActivity() {
             val code = it
             android.util.Log.w("NovaPlay", "vod error $code on $lastUrl (fix step $fixStep)")
             val formatProblem = "PARSING" in code || "DECODER" in code || "DECODING" in code || "UNSUPPORTED" in code
-            if (formatProblem && fixStep < 4) {
+            val decoderProblem = "DECODER" in code || "DECODING" in code
+            if (formatProblem && fixStep < 5) {
                 val at = player.currentPosition.coerceAtLeast(0).takeIf { p -> p > 0 } ?: resumedAt
                 status = "Trying another way to play this…"
                 scope.launch {
-                    while (fixStep < 4) {
+                    while (fixStep < 5) {
                         val step = fixStep++
                         val tried = runCatching {
                             when (step) {
-                                // 1. A stream address that doesn't say it's HLS but is.
-                                0 -> if (lastUrl.isNotBlank() && !lastUrl.contains(".m3u8", true)) { play(lastUrl, forceHls = true); true } else false
-                                // 2. A fresh link without the episode number, for portals that mix it into a file's link.
-                                1 -> if (!req.direct) {
-                                    val client = AppGraph.client ?: error("Not connected")
-                                    play(client.vodLink(copies.getOrNull(copyIndex) ?: req.cmd, req.episode, withSeries = req.episode == null)); true
+                                // 1. A decoder that won't start on the small picture view may start on the full-screen one.
+                                0 -> if (decoderProblem && !hdrSurface && !forceSurface) {
+                                    forceSurface = true; delay(300); play(lastUrl); true
                                 } else false
-                                // 3. Another file of the episode, when the portal has more than one (a lower quality may suit the TV).
-                                2 -> if (!req.direct && req.cmd.startsWith(com.novabox.tv.data.StalkerClient.EPISODE_PREFIX)) {
+                                // 2. Without the sharpen filter, which some TVs can't run on every video.
+                                1 -> if (sharpenOn) {
+                                    sharpenOn = false; player.setVideoEffects(emptyList()); play(lastUrl); true
+                                } else false
+                                // 3. A stream address that doesn't say it's HLS but is.
+                                2 -> if (!decoderProblem && lastUrl.isNotBlank() && !lastUrl.contains(".m3u8", true)) { play(lastUrl, forceHls = true); true } else false
+                                // 4. Another file of the episode, when the portal has more than one (a lower quality may suit the TV).
+                                3 -> if (!req.direct && req.cmd.startsWith(com.novabox.tv.data.StalkerClient.EPISODE_PREFIX)) {
                                     val client = AppGraph.client ?: error("Not connected")
                                     play(client.vodLink(req.cmd, req.episode, withSeries = false, filePick = 1)); true
                                 } else false
-                                // 4. Without the sharpen filter, which some TVs can't run on every video.
-                                else -> if (sharpenOn) {
-                                    sharpenOn = false; player.setVideoEffects(emptyList()); play(lastUrl); true
+                                // 5. A fresh link without the episode number, for portals that mix it into a file's link.
+                                else -> if (!req.direct) {
+                                    val client = AppGraph.client ?: error("Not connected")
+                                    play(client.vodLink(copies.getOrNull(copyIndex) ?: req.cmd, req.episode, withSeries = req.episode == null)); true
                                 } else false
                             }
                         }.getOrDefault(false)
                         if (tried) { if (at > 0) player.seekTo(at); status = null; return@launch }
                     }
-                    status = "This video couldn't play: ${streamProblem(code)} ($code). Press Back to return."
+                    status = "This video couldn't play: ${streamProblem(code)} (${detailed(code)}). Press Back to return."
                 }
                 return@usePlayerError
             }
-            status = "This video couldn't play: ${streamProblem(it)} ($code). Press Back to return."
+            status = "This video couldn't play: ${streamProblem(it)} (${detailed(code)}). Press Back to return."
         }
 
         fun poke() { controls = true; hideAt = System.currentTimeMillis() + 5000 }
@@ -699,7 +732,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
         ) {
-            Video(useController = false, texture = !hdrSurface, liftSubtitles = controls)
+            androidx.compose.runtime.key(forceSurface) { Video(useController = false, texture = !hdrSurface && !forceSurface, liftSubtitles = controls) }
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
             status?.let {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {

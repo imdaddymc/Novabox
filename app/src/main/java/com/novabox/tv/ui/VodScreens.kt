@@ -32,10 +32,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -743,24 +743,25 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                         if (next != null) {
                             NovaButton(next.second, { onPlay(next.first) }, Modifier.focusRequester(playFocus), icon = Icons.Filled.PlayArrow, primary = true)
                         }
-                        // A film you're partway through has five buttons; watchlist and favourite drop their words so they fit.
-                        val compact = item.kind == VodKind.MOVIE && film?.inProgress == true
+                        // Watchlist and favourite are round icon-only buttons (2.4.1, Hussain's ask): filled = on the list.
                         NovaButton(
-                            if (compact) "" else if (onList) "On watchlist" else "Add to watchlist",
+                            "",
                             {
                                 val added = AppGraph.watchlist.toggle(item)
                                 vm.showToast(if (added) "Added to your watchlist" else "Removed from your watchlist")
                             },
                             if (item.kind == VodKind.SERIES && next == null) Modifier.focusRequester(playFocus) else Modifier,
-                            icon = if (onList) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd, tint = if (onList) Palette.teal else null,
+                            icon = if (onList) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, tint = if (onList) Palette.teal else null,
+                            description = if (onList) "On watchlist" else "Add to watchlist",
                         )
                         NovaButton(
-                            if (compact) "" else if (isFav) "Favourite" else "Add to favourites",
+                            "",
                             {
                                 val added = AppGraph.favorites.toggle(item)
                                 vm.showToast(if (added) "Added to favourites" else "Removed from favourites")
                             },
                             icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null,
+                            description = if (isFav) "Favourite" else "Add to favourites",
                         )
                         // Off "Continue watching" without holding OK (2.0.2).
                         val partway = watch.values.firstOrNull { it.inProgress && it.item?.id == item.id }

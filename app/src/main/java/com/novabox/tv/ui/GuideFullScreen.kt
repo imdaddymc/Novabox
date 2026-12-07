@@ -127,7 +127,7 @@ fun GuideFullScreen(
     Row(Modifier.fillMaxSize().onBackKey { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }.then(if (preview) Modifier.padding(top = 4.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp))) {
         // ---- Side: round buttons, then the categories.
         Column(
-            Modifier.width(206.dp).fillMaxHeight().onPreviewKeyEvent { e ->
+            Modifier.width(220.dp).fillMaxHeight().onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
                 runCatching { (if (vm.guideQuery.isNotBlank()) resultsFr else entry).requestFocus() }.isSuccess
             },
@@ -139,10 +139,10 @@ fun GuideFullScreen(
                     contentDescription = null, modifier = Modifier.size(28.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("TV Guide", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Text("TV Guide", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             if (!preview) Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(start = 2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(start = 2.dp)) {
                 RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to Live TV", Modifier.focusRequester(backFr)) { close() }
                 RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr)) { vm.loadNowEverywhere(); typing = true }
                 RoundButton(Icons.Filled.Schedule, "Jump to now") {
@@ -157,7 +157,7 @@ fun GuideFullScreen(
                     else vm.showToast("No channel watched yet")
                 }
             }
-            Box(Modifier.padding(top = 16.dp, bottom = 10.dp).fillMaxWidth().height(1.dp).background(Color(0x336B7CFF)))
+            SectionTitle("CATEGORIES", Modifier.padding(top = 20.dp, start = 4.dp))
             LazyColumn(
                 state = catState,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -176,9 +176,9 @@ fun GuideFullScreen(
                         modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFr) else Modifier),
                     ) { _ ->
                         Text(
-                            cat.title.uppercase(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            cat.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                         )
                     }
                 }
@@ -207,7 +207,7 @@ fun GuideFullScreen(
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { fr.requestFocus() } }
         androidx.compose.ui.window.Dialog(onDismissRequest = { recentAsk = null }) {
             Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
-                Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text(c.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Recently watched", fontSize = 14.sp, color = Palette.muted)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = RowGap) {
@@ -238,14 +238,14 @@ private fun GuideSearchResults(
     Column(modifier.fillMaxHeight()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ON NOW  ·  \u201C$query\u201D", fontSize = 13.sp, color = Color(0xFFAEB6FF), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                SectionTitle("ON NOW  ·  \u201C$query\u201D")
                 Text(
                     when {
                         results.isNotEmpty() -> "${results.size} found" + if (vm.nowLoading) "  ·  still checking channels…" else ""
                         vm.nowLoading -> "Checking what's on across your channels…"
                         else -> "Nothing on now or in the next hour matches"
                     },
-                    fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                    fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 )
             }
             NovaButton("Change search", onEdit, icon = Icons.Filled.Search)
@@ -268,18 +268,18 @@ private fun GuideSearchResults(
                             Text(c.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(e.title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(e.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 (if (live) "${fmt.format(java.util.Date(e.start))} – ${fmt.format(java.util.Date(e.end))}  ·  ${((e.end - now) / 60_000L).coerceAtLeast(1)} min left"
                                 else "Starts ${fmt.format(java.util.Date(e.start))}"),
                                 fontSize = 13.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1,
                             )
                             if (live) Box(Modifier.padding(top = 5.dp).fillMaxWidth(0.7f).height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
-                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Brush.horizontalGradient(listOf(Palette.magenta, Palette.violet)), RoundedCornerShape(2.dp)))
+                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Palette.teal, RoundedCornerShape(2.dp)))
                             }
                         }
-                        Text(if (live) "LIVE" else "SOON", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
-                            modifier = Modifier.background(if (live) Palette.magenta else Palette.accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
+                        Text(if (live) "LIVE" else "SOON", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (live) Color(0xFF0A1418) else Color.White,
+                            modifier = Modifier.background(if (live) Palette.teal else Palette.accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
                     }
                 }
             }
@@ -301,16 +301,16 @@ fun LiveGuideTab(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     ) { GuideFullScreen(vm, onPlay, preview = true) }
 }
 
-/** A round icon-only button, like the guide's side buttons. */
+/** A round icon-only button, sized like the app's other buttons (NovaButton): 20dp icon, same focus scale. */
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     FocusSurface(
-        onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.1f,
-        container = Color(0xFF232A6A),
-        modifier = modifier.size(38.dp),
-    ) { f ->
-        Box(Modifier.fillMaxSize().then(if (f) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0xFF34408F), Color(0xFF222968))))), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(22.dp))
+        onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.08f,
+        container = Palette.card,
+        modifier = modifier.size(40.dp),
+    ) { _ ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(20.dp))
         }
     }
 }

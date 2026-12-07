@@ -1,6 +1,6 @@
 {
   "versionCode": 42,
   "versionName": "2.1.0",
-  "notes": "Lodestar 2.1: sort Favourites and your Watchlist by Recently added or A\u2013Z with the Sort buttons at the top. Lodestar remembers your choice.",
+  "notes": "Lodestar 2.1: sort Favourites and your Watchlist by Recently added or A\u2013Z. Movies and Series remember your place: Back, \u25c0 and \u25b6 always return to the category and the title you were on, even far down the lists and after opening a title.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

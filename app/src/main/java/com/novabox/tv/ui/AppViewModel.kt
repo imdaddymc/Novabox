@@ -41,7 +41,7 @@ enum class HomeTab(val label: String) { LIVE("TV Guide"), MOVIES("Movies"), SERI
 /** Paged list of movies or series for one category. */
 class VodList {
     val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
-    var lastOpened = -1
+    var lastOpened by mutableStateOf(-1)
     val items = mutableStateListOf<VodItem>()
     var page by mutableStateOf(0)
     var hasMore by mutableStateOf(true)
@@ -129,6 +129,8 @@ class AppViewModel : ViewModel() {
                 saved.request.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }?.takeIf { !it.watched }?.toRequest() ?: saved.request
         }
     }
+    /** Each VOD tab's category list (scroll and selected row), kept while a details page or the player is open (2.1). */
+    internal val categoryFocus = mutableMapOf<VodKind, CategoryFocus>()
     /** Set when coming back from a details page, so the grid can re-focus the poster. */
     var restoreFocus = false
 

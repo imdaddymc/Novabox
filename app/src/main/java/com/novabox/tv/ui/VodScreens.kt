@@ -82,11 +82,20 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     var watchAz by remember { mutableStateOf(AppGraph.settings.watchlistSortAz) }
     val watchlist = remember(saved, kind, watchAz) { saved.filter { it.kind == kind }.let { l -> if (watchAz) l.sortedBy { sortKey(it.name) } else l } }
     val entry = rememberContentEntry { vm.selectedCategory[kind] }
-    val cf = rememberCategoryFocus()
+    val cf = remember(kind) { vm.categoryFocus.getOrPut(kind) { CategoryFocus() } }
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
     val addedAt = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
     val pre = addedAt + 1
+    // Where the selected category sits in the list, known even while it's scrolled off screen, so
+    // Back and ◀ can always scroll back to it (2.1: they could land on another category and switch to it).
+    cf.selectedIndex = when (cat) {
+        CONTINUE -> 0
+        WATCHLIST -> if (showContinue) 1 else 0
+        AppViewModel.ADDED -> addedAt
+        null -> -1
+        else -> cats.indexOfFirst { it.id == cat }.let { if (it >= 0) pre + it else -1 }
+    }
 
     // Back anywhere off the category list (posters, or focus lost after a details page or the player)
     // lands on the selected category; Back from there goes on to the tab bar (2.0.3).
@@ -221,6 +230,53 @@ internal fun Modifier.backToCategory(cf: CategoryFocus): Modifier {
 }
 
 /**
+ * The poster you were last on, per list (2.1): ▶ from the categories, OK on the category again, or
+ * Back from a details page all land on it, scrolling back to it if the grid has moved, never on
+ * whichever poster happens to sit beside the category.
+ */
+internal class GridSpot {
+    val req = FocusRequester()
+    var owner: Any? = null
+    val attached get() = owner != null
+    suspend fun focus(grid: androidx.compose.foundation.lazy.grid.LazyGridState, index: Int) {
+        if (attached && runCatching { req.requestFocus() }.isSuccess) return
+        if (index >= 0) grid.scrollToItem(index)
+        repeat(15) {
+            kotlinx.coroutines.delay(40)
+            if (attached && runCatching { req.requestFocus() }.isSuccess) return
+        }
+    }
+}
+
+/** On the grid: entering it goes to the last poster you were on ([index]). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.gridSpot(spot: GridSpot, grid: androidx.compose.foundation.lazy.grid.LazyGridState, index: () -> Int): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.focusProperties {
+        enter = {
+            // Nothing remembered yet: the first poster, not whichever sits level with the category.
+            val i = index().coerceAtLeast(0)
+            when {
+                spot.attached -> spot.req
+                else -> { scope.launch { spot.focus(grid, i) }; FocusRequester.Cancel }
+            }
+        }
+    }.focusGroup()
+}
+
+/** On the poster at the remembered spot. */
+@Composable
+internal fun Modifier.spotItem(spot: GridSpot, isSpot: Boolean): Modifier {
+    if (!isSpot) return this
+    androidx.compose.runtime.DisposableEffect(spot) {
+        val me = Any(); spot.owner = me
+        onDispose { if (spot.owner === me) spot.owner = null }
+    }
+    return this.focusRequester(spot.req)
+}
+
+/**
  * OK on a category opens it: focus moves into its posters/channels as soon as there is one to land on
  * (it may still be loading). Gives up after a few seconds, or as soon as another category is picked.
  */
@@ -257,28 +313,24 @@ internal fun gridCanRestore(vm: AppViewModel, kind: VodKind): Boolean =
     vm.selectedCategory[kind] != WATCHLIST || AppGraph.watchlist.items.value.any { it.kind == kind }
 
 /** Scroll position and the poster last opened, per tab, so Back from a details page lands on it again. */
-private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.LazyGridState(); var lastOpened = -1 }
+private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.LazyGridState(); var lastOpened by mutableStateOf(-1) }
 private val watchlistPlaces = mutableMapOf<VodKind, WatchlistPlace>()
 
 @Composable
 private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>, az: Boolean = false, onSort: (Boolean) -> Unit = {}) {
     val place = watchlistPlaces.getOrPut(kind) { WatchlistPlace() }
-    val restore = remember { FocusRequester() }
+    val spot = remember(place) { GridSpot() }
     LaunchedEffect(kind) {
         if (vm.restoreFocus) {
             vm.restoreFocus = false
             val i = place.lastOpened.coerceAtMost(items.lastIndex)
-            if (i >= 0) {
-                place.grid.scrollToItem(i)
-                kotlinx.coroutines.delay(60)
-                runCatching { restore.requestFocus() }
-            }
+            if (i >= 0) spot.focus(place.grid, i)
         }
     }
     // After hold-OK removes a title, focus moves to the one that took its place instead of jumping to the tab bar.
     var refocus by remember { mutableStateOf(false) }
     LaunchedEffect(items.size) {
-        if (refocus && items.isNotEmpty()) { kotlinx.coroutines.delay(60); runCatching { restore.requestFocus() } }
+        if (refocus && items.isNotEmpty()) spot.focus(place.grid, place.lastOpened.coerceAtMost(items.lastIndex))
         refocus = false
     }
     if (items.isEmpty()) {
@@ -293,6 +345,7 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
             Text("Hold OK on a title to take it off your watchlist.", fontSize = 13.sp, color = Palette.muted)
         }
         LazyVerticalGrid(
+            modifier = Modifier.gridSpot(spot, place.grid) { place.lastOpened.coerceAtMost(items.lastIndex) },
             columns = GridCells.Fixed(5),
             state = place.grid,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -310,9 +363,10 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
                         else -> listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
                     },
                     onClick = { place.lastOpened = index; vm.openDetails(item) },
+                    onFocus = { place.lastOpened = index },
                     favorite = favs.any { it.id == item.id && it.kind == item.kind },
                     progress = film?.takeIf { it.inProgress }?.fraction,
-                    modifier = if (index == place.lastOpened.coerceAtMost(items.lastIndex)) Modifier.focusRequester(restore) else Modifier,
+                    modifier = Modifier.spotItem(spot, index == place.lastOpened.coerceAtMost(items.lastIndex).coerceAtLeast(0)),
                     onLongClick = { place.lastOpened = index; refocus = true; AppGraph.watchlist.remove(item); vm.showToast("Removed from your watchlist") },
                 )
             }
@@ -446,19 +500,12 @@ private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit
 private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>, favs: List<VodItem>) {
     val list = remember(kind, cat) { vm.list(kind, cat) }
     val state = list.gridState
-    val restore = remember { FocusRequester() }
+    val spot = remember(list) { GridSpot() }
     LaunchedEffect(kind, cat) {
         if (list.items.isEmpty()) vm.loadMore(kind, cat)
         if (vm.restoreFocus) {
             vm.restoreFocus = false
-            if (list.lastOpened >= 0) {
-                state.scrollToItem(list.lastOpened)
-                // A slow TV may not have drawn the poster yet: keep trying for a moment.
-                repeat(15) {
-                    kotlinx.coroutines.delay(60)
-                    if (runCatching { restore.requestFocus() }.isSuccess) return@LaunchedEffect
-                }
-            }
+            if (list.lastOpened >= 0) spot.focus(state, list.lastOpened)
         }
     }
     if (list.items.isEmpty()) {
@@ -472,6 +519,7 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
         return
     }
     LazyVerticalGrid(
+        modifier = Modifier.gridSpot(spot, state) { list.lastOpened.coerceAtMost(list.items.lastIndex) },
         columns = GridCells.Fixed(5),
         state = state,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -486,9 +534,10 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
                 subtitle = (if (cat == AppViewModel.ADDED) addedLabel(item.added) else null)
                     ?: listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
                 onClick = { list.lastOpened = index; vm.openDetails(item) },
+                onFocus = { list.lastOpened = index },
                 onWatchlist = saved.any { it.id == item.id && it.kind == item.kind },
                 favorite = favs.any { it.id == item.id && it.kind == item.kind },
-                modifier = if (index == list.lastOpened) Modifier.focusRequester(restore) else Modifier,
+                modifier = Modifier.spotItem(spot, index == list.lastOpened.coerceAtLeast(0)),
             )
         }
     }

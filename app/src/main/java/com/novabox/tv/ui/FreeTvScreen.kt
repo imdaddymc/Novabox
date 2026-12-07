@@ -1,6 +1,8 @@
 package com.novabox.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -126,7 +128,10 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         }
 
         Column(Modifier.width(330.dp).fillMaxHeight().padding(top = 26.dp)) {
-            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(22.dp)) {
+            // Scrolls (2.4.1): at 1080p the panel is taller than the screen, so Refresh list and Check
+            // channels now sat below its edge, and focus landing there was invisible and stuck.
+            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState()).padding(22.dp)) {
                 val c = focused ?: list.firstOrNull()
                 if (c != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

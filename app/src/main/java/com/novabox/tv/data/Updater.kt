@@ -107,7 +107,7 @@ object Updater {
         @Suppress("DEPRECATION")
         val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode.toInt() else pkg.versionCode
         if (code <= BuildConfig.VERSION_CODE) throw IOException("the downloaded file isn't newer than this version")
-        // 2.3.2: the startup profile comes too. Without it every update starts uncompiled until the TV's
+        // 2.4.1: the startup profile comes too. Without it every update starts uncompiled until the TV's
         // overnight maintenance gets round to it (on a TCL with a MediaTek chip: 1.5 s to open, with a
         // 1 s freeze, instead of 0.85 s). Optional: the update still works without it.
         val dm = dmFor(out)
@@ -217,7 +217,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // Android closes the old version; the user reopens NovaBox.
             else -> {
-                // A TV that won't take the profile still gets the update, as before 2.3.2.
+                // A TV that won't take the profile still gets the update, as before 2.4.1.
                 val last = Updater.lastInstall
                 if (last != null && last.third && status != PackageInstaller.STATUS_FAILURE_ABORTED && status != PackageInstaller.STATUS_FAILURE_STORAGE) {
                     Updater.lastInstall = null

@@ -742,7 +742,7 @@ class PlayerActivity : ComponentActivity() {
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
             status?.let {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // The controls already name the video at the bottom: once is enough (2.3.2).
+                    // The controls already name the video at the bottom: once is enough (2.4.1).
                     if (!controls) {
                         Text(req.title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                         if (req.subtitle.isNotBlank()) Text(req.subtitle, color = Palette.muted)
@@ -1010,7 +1010,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * A stream link for the first copy the portal will hand one out for (2.3.2). The portal's
+     * A stream link for the first copy the portal will hand one out for (2.4.1). The portal's
      * create_link can fail for one copy (HTTP 404 when its file is gone from the provider's storage,
      * or a passing hiccup), which used to stop playback even when another copy was fine. Each copy is
      * tried in turn, the film as picked twice, a second apart. [onCopy] is told which copy is used.

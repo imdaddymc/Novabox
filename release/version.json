@@ -1,6 +1,6 @@
 {
-  "versionCode": 41,
-  "versionName": "2.0.4",
-  "notes": "Lodestar 2.0.4: episodes and films that the TV couldn't decode now try the TV's other decoders, software sound decoding (AC-3, E-AC-3, DTS, TrueHD) and the full-screen picture surface before giving up. If one still fails, the message names the format.",
+  "versionCode": 42,
+  "versionName": "2.1.0",
+  "notes": "Lodestar 2.1: sort Favourites and your Watchlist by Recently added or A\u2013Z with the Sort buttons at the top. Lodestar remembers your choice.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

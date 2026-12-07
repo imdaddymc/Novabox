@@ -181,6 +181,14 @@ class SettingsStore(context: Context) {
     var hdrOutput: Boolean
         get() = prefs.getBoolean("hdrOutput", true)
         set(v) { prefs.edit().putBoolean("hdrOutput", v).apply() }
+    /** Favourites shown A–Z (true) or most recently added first (false). */
+    var favSortAz: Boolean
+        get() = prefs.getBoolean("favSortAz", false)
+        set(v) { prefs.edit().putBoolean("favSortAz", v).apply() }
+    /** The watchlist shown A–Z (true) or most recently added first (false). */
+    var watchlistSortAz: Boolean
+        get() = prefs.getBoolean("watchlistSortAz", false)
+        set(v) { prefs.edit().putBoolean("watchlistSortAz", v).apply() }
     /** A small, silent preview of the focused channel on the Live tab. */
     var livePreview: Boolean
         get() = prefs.getBoolean("livePreview", true)

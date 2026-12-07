@@ -335,3 +335,20 @@ fun FavMark(on: Boolean, size: androidx.compose.ui.unit.Dp = 18.dp, tint: Color?
         tint = tint ?: LocalContentColor.current,
     )
 }
+
+
+/** Sorting by title, ignoring case and a leading "The". */
+fun sortKey(name: String) = name.trim().lowercase().removePrefix("the ").trimStart { !it.isLetterOrDigit() }
+
+/** Two pills: Recently added / A–Z (2.1). OK on one picks it. */
+@Composable
+fun SortPills(az: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Sort", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(end = 4.dp))
+        listOf(false to "Recently added", true to "A–Z").forEach { (value, label) ->
+            FocusSurface(onClick = { onChange(value) }, selected = az == value, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f) { _ ->
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+    }
+}

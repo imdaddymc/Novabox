@@ -78,7 +78,9 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val favs by AppGraph.favorites.vod.collectAsState()
     val watch by AppGraph.watch.entries.collectAsState()
     val resume = remember(watch, kind) { continueFor(watch.values, kind) }
-    val watchlist = remember(saved, kind) { saved.filter { it.kind == kind } }
+    // Saved newest first; A–Z when picked above the watchlist (2.1).
+    var watchAz by remember { mutableStateOf(AppGraph.settings.watchlistSortAz) }
+    val watchlist = remember(saved, kind, watchAz) { saved.filter { it.kind == kind }.let { l -> if (watchAz) l.sortedBy { sortKey(it.name) } else l } }
     val entry = rememberContentEntry { vm.selectedCategory[kind] }
     val cf = rememberCategoryFocus()
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
@@ -147,7 +149,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
             if (cat == CONTINUE) ContinueGrid(resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
-            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs)
+            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz) { watchAz = it; AppGraph.settings.watchlistSortAz = it }
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
     }
@@ -259,7 +261,7 @@ private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.
 private val watchlistPlaces = mutableMapOf<VodKind, WatchlistPlace>()
 
 @Composable
-private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>) {
+private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>, az: Boolean = false, onSort: (Boolean) -> Unit = {}) {
     val place = watchlistPlaces.getOrPut(kind) { WatchlistPlace() }
     val restore = remember { FocusRequester() }
     LaunchedEffect(kind) {
@@ -285,7 +287,11 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
     }
     val watch by AppGraph.watch.entries.collectAsState()
     Column {
-        Text("Hold OK on a title to take it off your watchlist.", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
+        Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SortPills(az, onSort)
+            Spacer(Modifier.width(20.dp))
+            Text("Hold OK on a title to take it off your watchlist.", fontSize = 13.sp, color = Palette.muted)
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(5),
             state = place.grid,

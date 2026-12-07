@@ -61,8 +61,12 @@ import com.novabox.tv.data.VodKind
 
 @Composable
 fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
-    val channels by AppGraph.favorites.channels.collectAsState()
-    val vod by AppGraph.favorites.vod.collectAsState()
+    val savedChannels by AppGraph.favorites.channels.collectAsState()
+    val savedVod by AppGraph.favorites.vod.collectAsState()
+    // Saved oldest first: newest first unless A–Z is picked (2.1).
+    var az by remember { mutableStateOf(AppGraph.settings.favSortAz) }
+    val channels = remember(savedChannels, az) { if (az) savedChannels.sortedBy { sortKey(it.name) } else savedChannels.reversed() }
+    val vod = remember(savedVod, az) { if (az) savedVod.sortedBy { sortKey(it.name) } else savedVod.reversed() }
     if (channels.isEmpty() && vod.isEmpty()) {
         CenterMessage("No favourites yet. Use the ♡ button on any channel, film or series to add it here.")
         return
@@ -97,6 +101,7 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             movieTitle = "FAVOURITE FILMS",
             seriesTitle = "FAVOURITE SERIES",
             compact = true,
+            header = { SortPills(az, { az = it; AppGraph.settings.favSortAz = it }, Modifier.padding(start = 12.dp)) },
         )
         Box(Modifier.width(380.dp).fillMaxHeight().padding(top = 34.dp)) {
             val v = focusedVod

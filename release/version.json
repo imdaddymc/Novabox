@@ -1,7 +1,7 @@
 {
-  "versionCode": 48,
-  "versionName": "2.4.1",
-  "notes": "Lodestar 2.4.1: opens faster after an update (Android compiles it as it installs, so no slow first start). Films whose link the provider refuses try the film's other copy before giving up, and the error screen shows the title once. In Free TV, Refresh list and Check channels now stay on screen when picked.",
+  "versionCode": 49,
+  "versionName": "2.4.2",
+  "notes": "Lodestar 2.4.2: Watchlist and Favourites on film and series pages are now round icons (filled when added). On-screen Back buttons are gone from film and series pages, the TV guide, the player and the network check; the remote's Back button does the same job.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

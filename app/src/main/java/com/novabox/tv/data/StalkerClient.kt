@@ -279,6 +279,24 @@ class StalkerClient(val profile: Profile) {
         }
     }
 
+    /**
+     * The guide for every channel at once (Ministra's get_epg_info), [hours] ahead: channel id to
+     * its programmes. Empty if the portal doesn't offer it.
+     */
+    suspend fun epgForAll(hours: Int = 3): Map<String, List<EpgEntry>> {
+        val r = call(mapOf("type" to "itv", "action" to "get_epg_info", "period" to "$hours"))
+        val data = r.optJSONObject("js")?.optJSONObject("data") ?: return emptyMap()
+        val out = mutableMapOf<String, List<EpgEntry>>()
+        for (id in data.keys()) {
+            val a = data.optJSONArray(id) ?: continue
+            out[id] = (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                EpgEntry(o.optString("name"), o.optString("descr"), o.optLong("start_timestamp") * 1000, o.optLong("stop_timestamp") * 1000)
+            }.filter { it.end > it.start }.sortedBy { it.start }
+        }
+        return out
+    }
+
     suspend fun liveLink(c: Channel): String {
         val link = runCatching {
             call(

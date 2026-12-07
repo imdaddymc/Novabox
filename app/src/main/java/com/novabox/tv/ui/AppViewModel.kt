@@ -231,11 +231,49 @@ class AppViewModel : ViewModel() {
     /** The full-screen TV guide is open (over the Live tab), showing [guideGenre]'s channels. */
     var guideOpen by mutableStateOf(false)
     var guideGenre by mutableStateOf<String?>(null)
+    /** The guide's search text; blank shows the guide itself. */
+    var guideQuery by mutableStateOf("")
 
     /** Fetches the guide again for [list]'s channels (the guide's refresh button). */
     fun refreshGuide(list: List<Channel>) {
         list.forEach { guideAsked.remove(it.id) }
         list.take(60).forEach { loadGuide(it) }
+    }
+
+    /** True while the guide's search is fetching what's on across all channels. */
+    var nowLoading by mutableStateOf(false)
+    private var nowLoadedAt = 0L
+
+    /**
+     * For the guide's search: what's on now on every channel. One request for all channels where
+     * the portal allows it, otherwise channel by channel (a few at a time). Repeated at most every 10 min.
+     */
+    fun loadNowEverywhere() {
+        if (nowLoading || System.currentTimeMillis() - nowLoadedAt < 10 * 60_000L) return
+        nowLoading = true
+        viewModelScope.launch {
+            val bulk = runCatching { client?.epgForAll(3) }.getOrNull().orEmpty()
+            val t = System.currentTimeMillis()
+            if (bulk.isNotEmpty()) {
+                bulk.forEach { (id, list) -> if (epg[id]?.any { it.start <= t && t < it.end } != true && list.isNotEmpty()) epg[id] = list }
+            }
+            // Channels the bulk answer left out (or all of them, if there was none).
+            channels.filter { c -> epg[c.id]?.any { it.start <= t && t < it.end } != true }.take(600).forEach { loadGuide(it) }
+            nowLoadedAt = t
+            nowLoading = false
+        }
+    }
+
+    /** Programmes on now (or starting within [soonMs]) whose title or channel matches [query]. */
+    fun searchGuide(query: String, list: List<Channel> = channels, soonMs: Long = 60 * 60_000L): List<Pair<Channel, EpgEntry>> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val t = System.currentTimeMillis()
+        return list.mapNotNull { c ->
+            val entries = epg[c.id] ?: return@mapNotNull null
+            val e = entries.firstOrNull { it.start <= t && t < it.end } ?: entries.firstOrNull { it.start in t..(t + soonMs) } ?: return@mapNotNull null
+            if (e.title.contains(q, true) || c.name.contains(q, true)) c to e else null
+        }.sortedWith(compareBy<Pair<Channel, EpgEntry>> { it.second.start > t }.thenBy { !it.second.title.contains(q, true) }.thenBy { it.first.number })
     }
 
     /** Loads a longer guide for one row of the TV guide; a few channels at a time. */

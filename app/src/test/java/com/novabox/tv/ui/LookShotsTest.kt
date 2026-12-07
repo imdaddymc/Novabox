@@ -117,6 +117,13 @@ class LookShotsTest {
         save("04-tv-guide-moving")
     }
 
+    @Test fun d2_guideSearch() {
+        if (!on) return
+        val vm = vm()
+        vm.guideOpen = true; vm.guideQuery = "sport"
+        home(vm, "13-tv-guide-search")
+    }
+
     @Test fun e_movies() { if (!on) return; val vm = vm(); vm.tab = HomeTab.MOVIES; movies(vm, VodKind.MOVIE); home(vm, "05-movies") }
 
     @Test fun f_series() { if (!on) return; val vm = vm(); vm.tab = HomeTab.SERIES; movies(vm, VodKind.SERIES); home(vm, "06-series") }

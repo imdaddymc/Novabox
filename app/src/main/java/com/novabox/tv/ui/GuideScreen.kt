@@ -152,6 +152,8 @@ fun TvGuide(
     /** ◀ from the first column; returns true if it moved focus. */
     onLeave: () -> Boolean = { false },
     jump: GuideJump = remember { GuideJump() },
+    /** The channel still playing after Back from the player: shown in the header's tile. */
+    watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null,
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -206,7 +208,7 @@ fun TvGuide(
         c to GuideCell(e, e?.start ?: windowStart, e?.end ?: windowEnd)
     }
     Column(modifier.fillMaxHeight()) {
-        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry))
+        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry), watching)
         Box(Modifier.padding(top = 12.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color(0x556B7CFF), Color(0x116B7CFF)))))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val nameW = 112.dp
@@ -425,12 +427,15 @@ internal fun dayAndTime(t: Long, fmt: java.text.SimpleDateFormat): String {
 
 /** The big header: the focused channel's logo with the programme's progress, then what's on. */
 @Composable
-private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean) {
+private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null) {
     val (c, cell) = info
     val e = cell.entry
     Row(Modifier.fillMaxWidth().height(118.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.width(196.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp))
+        if (watching != null) {
+            // Still playing: the picture (with sound) stays on while you look for something else.
+            NowPlayingBox(watching.first, watching.second, Modifier.width(210.dp), compact = true)
+        } else Box(
+            Modifier.width(210.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF6E86FF), Color(0xFF4B55D8), Color(0xFF6A43D8)))),
             contentAlignment = Alignment.Center,
         ) {

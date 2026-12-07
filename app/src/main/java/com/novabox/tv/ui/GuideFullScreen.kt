@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,6 +53,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.novabox.tv.data.AppGraph
 import com.novabox.tv.data.PlayRequest
+import kotlinx.coroutines.launch
 
 /** One entry in the guide's category list. */
 private data class GuideCategory(val id: String?, val title: String)
@@ -81,10 +83,25 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     val backFr = remember { FocusRequester() }
     val jump = remember { GuideJump() }
     var inGuide by remember { mutableStateOf(false) }
+    // Search: shows on now (or starting soon) across all channels.
+    var typing by remember { mutableStateOf(false) }
+    val resultsFr = remember { FocusRequester() }
+    val searchFr = remember { FocusRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val catState = rememberLazyListState()
 
+    // The channel left playing after Back from the player keeps playing in the header while you
+    // browse (as in the Live tab); OK on it goes back to full screen, another channel replaces it.
+    val watching = LiveHandoff.watching
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        LiveHandoff.accepting = true
+        onDispose { LiveHandoff.accepting = false; if (vm.tab != HomeTab.LIVE) LiveHandoff.stop() }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { LiveHandoff.stop() }
+
     fun toCategories() = runCatching { selectedFr.requestFocus() }.isSuccess || runCatching { backFr.requestFocus() }.isSuccess
-    fun close() { vm.guideOpen = false }
+    fun close() { vm.selectedGenre = null; vm.guideQuery = ""; vm.guideOpen = false }
+    fun endSearch() { vm.guideQuery = ""; runCatching { searchFr.requestFocus() } }
 
     // Open straight onto what's on now on the top channel.
     LaunchedEffect(Unit) {
@@ -93,14 +110,15 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         repeat(20) { kotlinx.coroutines.delay(100); if (runCatching { entry.requestFocus() }.isSuccess) return@LaunchedEffect }
         toCategories()
     }
-    BackHandler { if (inGuide) toCategories() else close() }
+    BackHandler { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }
 
-    Row(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp)) {
+    // Back as a key too (like the category lists): Compose may otherwise spend it on moving focus.
+    Row(Modifier.fillMaxSize().onBackKey { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp)) {
         // ---- Side: round buttons, then the categories.
         Column(
             Modifier.width(206.dp).fillMaxHeight().onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
-                runCatching { entry.requestFocus() }.isSuccess
+                runCatching { (if (vm.guideQuery.isNotBlank()) resultsFr else entry).requestFocus() }.isSuccess
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
@@ -112,9 +130,11 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                 Text("TV Guide", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
             }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(start = 2.dp)) {
                 RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to Live TV", Modifier.focusRequester(backFr)) { close() }
+                RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr)) { vm.loadNowEverywhere(); typing = true }
                 RoundButton(Icons.Filled.Schedule, "Jump to now") {
+                    vm.guideQuery = ""
                     jump.to = System.currentTimeMillis(); jump.count++
                     runCatching { entry.requestFocus() }
                 }
@@ -153,12 +173,80 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             }
         }
         Spacer(Modifier.width(24.dp))
-        // ---- The guide.
-        TvGuide(
+        // ---- The guide, or what the search found.
+        if (vm.guideQuery.isNotBlank()) {
+            GuideSearchResults(vm, vm.guideQuery, Modifier.weight(1f), resultsFr, onLeave = { runCatching { searchFr.requestFocus() } }, onPlay = onPlay, onEdit = { typing = true })
+        } else TvGuide(
             vm, list, onPlay,
             Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus },
-            entry = entry, onLeave = { toCategories() }, jump = jump,
+            entry = entry, onLeave = { toCategories() }, jump = jump, watching = watching,
         )
+    }
+    if (typing) TextInputDialog("Search what's on now: a show or a channel", vm.guideQuery, onValue = { vm.guideQuery = it }, onDismiss = {
+        typing = false
+        // Straight to the first result, or back to the search button.
+        scope.launch { kotlinx.coroutines.delay(150); runCatching { (if (vm.guideQuery.isNotBlank()) resultsFr else searchFr).requestFocus() } }
+    })
+}
+
+/** The guide's search: programmes on now (then starting within the hour) matching the text. OK tunes in. */
+@Composable
+private fun GuideSearchResults(
+    vm: AppViewModel, query: String, modifier: Modifier, first: FocusRequester,
+    onLeave: () -> Unit, onPlay: (PlayRequest) -> Unit, onEdit: () -> Unit,
+) {
+    val fmt = rememberTimeFormat()
+    val results = vm.searchGuide(query)
+    val now = System.currentTimeMillis()
+    Column(modifier.fillMaxHeight()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ON NOW  ·  \u201C$query\u201D", fontSize = 13.sp, color = Color(0xFFAEB6FF), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                Text(
+                    when {
+                        results.isNotEmpty() -> "${results.size} found" + if (vm.nowLoading) "  ·  still checking channels…" else ""
+                        vm.nowLoading -> "Checking what's on across your channels…"
+                        else -> "Nothing on now or in the next hour matches"
+                    },
+                    fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                )
+            }
+            NovaButton("Change search", onEdit, icon = Icons.Filled.Search)
+        }
+        Spacer(Modifier.height(14.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp)) {
+            itemsIndexed(results, key = { _, r -> r.first.id }) { i, (c, e) ->
+                val live = e.start <= now && now < e.end
+                FocusSurface(
+                    onClick = { onPlay(PlayRequest.Live(results.map { it.first }, i)) },
+                    shape = RoundedCornerShape(16.dp), focusedScale = 1.01f,
+                    modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        .onPreviewKeyEvent { k -> if (k.type == KeyEventType.KeyDown && k.key == Key.DirectionLeft) { onLeave(); true } else false },
+                ) { f ->
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Logo(c.logo, c.name, 44.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.width(200.dp)) {
+                            Text("${c.number}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
+                            Text(c.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(e.title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                (if (live) "${fmt.format(java.util.Date(e.start))} – ${fmt.format(java.util.Date(e.end))}  ·  ${((e.end - now) / 60_000L).coerceAtLeast(1)} min left"
+                                else "Starts ${fmt.format(java.util.Date(e.start))}"),
+                                fontSize = 13.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1,
+                            )
+                            if (live) Box(Modifier.padding(top = 5.dp).fillMaxWidth(0.7f).height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
+                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Brush.horizontalGradient(listOf(Palette.magenta, Palette.violet)), RoundedCornerShape(2.dp)))
+                            }
+                        }
+                        Text(if (live) "LIVE" else "SOON", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                            modifier = Modifier.background(if (live) Palette.magenta else Palette.accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -168,7 +256,7 @@ fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     FocusSurface(
         onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.1f,
         container = Color(0xFF232A6A),
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(38.dp),
     ) { f ->
         Box(Modifier.fillMaxSize().then(if (f) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0xFF34408F), Color(0xFF222968))))), contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(22.dp))

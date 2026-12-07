@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "2.0",
-  "notes": "Lodestar 2.0: a whole new look, with night-sky colours, rounded pills and colourful highlights. The TV guide now opens full screen with categories down the side, a big header for the programme you're on, a Today time picker and colourful programme blocks. Plus: plays the best copy of a channel or film (SD, HD, 4K) and adds sharpen levels.",
+  "versionCode": 38,
+  "versionName": "2.0.1",
+  "notes": "Lodestar 2.0.1: the TV guide opens as soon as you move onto it (it's now at the top of the Live TV categories). The channel you were watching keeps playing in the guide while you look for another. New search button in the guide finds shows on now across all your channels.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

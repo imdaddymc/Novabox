@@ -63,7 +63,8 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     val watching = LiveHandoff.watching
     androidx.compose.runtime.DisposableEffect(Unit) {
         LiveHandoff.accepting = true
-        onDispose { LiveHandoff.accepting = false; LiveHandoff.stop() }
+        // Opening the full-screen guide hands the channel on to it rather than stopping it.
+        onDispose { LiveHandoff.accepting = false; if (!vm.guideOpen) LiveHandoff.stop() }
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { LiveHandoff.stop() }
     // The categories column narrows once a category is chosen and the focus moves on to the channels.
@@ -95,11 +96,16 @@ fun LiveScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         }) {
             SectionTitle("CATEGORIES")
             LazyColumn(Modifier.weight(1f, fill = false).categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                // First in the list, and the full-screen guide opens as soon as it's reached (no OK needed).
+                // Closing it comes back with "All channels" chosen, so the list below stays reachable.
                 item {
-                    GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null, Modifier.categoryItem(cf, 0, vm.selectedGenre == null), onOpen = { entry.enter(null) }) { vm.selectedGenre = null }
+                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem).categoryItem(cf, 0, vm.selectedGenre == AppViewModel.GUIDE), onOpen = { PreviewPlayer.stop(); vm.guideOpen = true }) {
+                        vm.selectedGenre = AppViewModel.GUIDE
+                        if (vm.client != null) { PreviewPlayer.stop(); vm.guideOpen = true }
+                    }
                 }
                 item {
-                    GenreItem("TV guide", null, vm.selectedGenre == AppViewModel.GUIDE, Modifier.focusRequester(guideItem).categoryItem(cf, 1, vm.selectedGenre == AppViewModel.GUIDE), onOpen = { vm.guideOpen = true }) { vm.selectedGenre = AppViewModel.GUIDE }
+                    GenreItem("All channels", vm.channels.size.takeIf { inCategories }, vm.selectedGenre == null, Modifier.categoryItem(cf, 1, vm.selectedGenre == null), onOpen = { entry.enter(null) }) { vm.selectedGenre = null }
                 }
                 val recentCount = recent.count { r -> vm.channels.any { it.id == r.id } }
                 if (recentCount > 0) item {

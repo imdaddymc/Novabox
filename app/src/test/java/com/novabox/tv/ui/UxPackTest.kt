@@ -173,4 +173,22 @@ class UxPackTest {
         rule.onNodeWithText("Voice").assertExists()
         save("05-voice-search")
     }
+
+    /** 2.3.1: back from a details page to a list that became empty lands on the tab bar, not nowhere. */
+    @Test fun emptiedListsHandFocusToTabs() {
+        val vm = vm(HomeTab.SERIES)
+        vm.selectedCategory[VodKind.SERIES] = "__continue"
+        assertFalse(gridCanRestore(vm, VodKind.SERIES))
+        val s = show("3", "Gold Rush")
+        val s1 = Season("3:1", "Season 1", "c", listOf(1, 2))
+        AppGraph.watch.save(WatchEntry(WatchEntry.episodeKey(s, s1, 1), s.name, "Season 1 · Episode 1", "", "cmd", 1, false, 120_000, 2_400_000, 0, false, s))
+        assertTrue(gridCanRestore(vm, VodKind.SERIES))
+        val pid = AppGraph.profiles.activeId!!
+        AppGraph.episodes.load(pid)
+        AppGraph.episodes.fresh.value.forEach { AppGraph.episodes.dismissFresh(pid, it.show) }   // left by another test
+        vm.selectedCategory[VodKind.SERIES] = NEW_EPISODES
+        assertFalse(gridCanRestore(vm, VodKind.SERIES))
+        vm.selectedCategory[VodKind.SERIES] = "1"
+        assertTrue(gridCanRestore(vm, VodKind.SERIES))
+    }
 }

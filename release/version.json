@@ -1,6 +1,6 @@
 {
-  "versionCode": 45,
-  "versionName": "2.3.0",
-  "notes": "Lodestar 2.3: Remove titles button on Watchlist and Continue watching; watched counts on season buttons; voice search; Jump to letter in long category lists and the Watchlist; Settings \u2192 Open on to pick the start tab; audio and subtitle choices remembered per show; Series \u2192 New episodes for shows you follow.",
+  "versionCode": 46,
+  "versionName": "2.3.1",
+  "notes": "Lodestar 2.3.1: fixes from a check of the 2.3 features. Back from a show's page to a Continue watching or New episodes list that just became empty no longer leaves nothing selected; New episodes follows a profile switch; the small Live preview lets go of its stream before the full player opens.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

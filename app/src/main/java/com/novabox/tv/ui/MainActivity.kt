@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
 
     private fun play(req: PlayRequest) {
         PlaybackHolder.request = req
+        // The small Live preview lets go of its stream first: many providers allow one at a time (2.3.1).
+        PreviewPlayer.stop()
         // The channel left playing after Back stops, unless it's the one asked for (taken back to full screen).
         if (!LiveHandoff.keepsPlayingFor(req)) LiveHandoff.stop()
         startActivity(Intent(this, PlayerActivity::class.java))

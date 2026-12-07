@@ -86,7 +86,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val entry = rememberContentEntry { vm.selectedCategory[kind] }
     val cf = remember(kind) { vm.categoryFocus.getOrPut(kind) { CategoryFocus() } }
     // Series → New episodes (2.3): followed shows with episodes that appeared, until they're watched.
-    LaunchedEffect(kind) { AppGraph.profiles.activeId?.let { AppGraph.episodes.load(it) } }
+    // Per profile: switching profiles shows that profile's list (2.3.1).
+    LaunchedEffect(kind, vm.activeProfile?.id) { AppGraph.profiles.activeId?.let { AppGraph.episodes.load(it) } }
     val freshAll by AppGraph.episodes.fresh.collectAsState()
     val fresh = remember(freshAll, watch, kind) { if (kind != VodKind.SERIES) emptyList() else newEpisodeShows(freshAll, watch) }
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
@@ -393,8 +394,14 @@ private fun NewEpisodesGrid(vm: AppViewModel, shows: List<Pair<VodItem, Int>>) {
 private const val WATCHLIST = "__watchlist"
 
 /** False when Back from a details page lands on an empty watchlist, so the tab bar takes focus instead. */
-internal fun gridCanRestore(vm: AppViewModel, kind: VodKind): Boolean =
-    vm.selectedCategory[kind] != WATCHLIST || AppGraph.watchlist.items.value.any { it.kind == kind }
+internal fun gridCanRestore(vm: AppViewModel, kind: VodKind): Boolean = when (vm.selectedCategory[kind]) {
+    WATCHLIST -> AppGraph.watchlist.items.value.any { it.kind == kind }
+    // 2.3.1: a list emptied on the details page (the last title removed or watched) has nothing to
+    // land on, so focus goes to the tab bar instead of nowhere.
+    CONTINUE -> continueFor(AppGraph.watch.entries.value.values, kind).isNotEmpty()
+    NEW_EPISODES -> newEpisodeShows(AppGraph.episodes.fresh.value, AppGraph.watch.entries.value).isNotEmpty()
+    else -> true
+}
 
 /** Scroll position and the poster last opened, per tab, so Back from a details page lands on it again. */
 private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.LazyGridState(); var lastOpened by mutableStateOf(-1) }

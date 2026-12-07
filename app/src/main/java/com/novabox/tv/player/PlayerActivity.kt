@@ -587,14 +587,15 @@ class PlayerActivity : ComponentActivity() {
                     copies = better.map { it.cmd } + req.cmd
                     copyIndex = 0
                     badgeNote = better.firstOrNull()?.name.orEmpty()
-                    play(client.vodLink(copies.first(), req.episode))
+                    play(firstWorkingLink(client, copies, req.episode) { i -> copyIndex = i; badgeNote = if (i < better.size) better[i].name else "" })
                 }
                 if (startAt > 0) { player.seekTo(startAt); resumedAt = startAt }
                 status = null
                 // Slow portals can take seconds to answer: count the 5 s from now, not from opening.
                 hideAt = System.currentTimeMillis() + 5000
             } catch (e: Exception) {
-                status = "Couldn't start playback: ${e.message}"
+                android.util.Log.w("NovaPlay", "vod start failed: ${e.message}")
+                status = "Couldn't start playback: ${startProblem(e)}"
             }
         }
         LaunchedEffect(Unit) {
@@ -741,9 +742,12 @@ class PlayerActivity : ComponentActivity() {
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
             status?.let {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(req.title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    if (req.subtitle.isNotBlank()) Text(req.subtitle, color = Palette.muted)
-                    Spacer(Modifier.height(10.dp))
+                    // The controls already name the video at the bottom: once is enough (2.3.2).
+                    if (!controls) {
+                        Text(req.title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        if (req.subtitle.isNotBlank()) Text(req.subtitle, color = Palette.muted)
+                        Spacer(Modifier.height(10.dp))
+                    }
                     Text(it, color = Palette.muted)
                 }
             }
@@ -1003,6 +1007,44 @@ class PlayerActivity : ComponentActivity() {
         val t = ms / 1000
         val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    /**
+     * A stream link for the first copy the portal will hand one out for (2.3.2). The portal's
+     * create_link can fail for one copy (HTTP 404 when its file is gone from the provider's storage,
+     * or a passing hiccup), which used to stop playback even when another copy was fine. Each copy is
+     * tried in turn, the film as picked twice, a second apart. [onCopy] is told which copy is used.
+     */
+    private suspend fun firstWorkingLink(
+        client: com.novabox.tv.data.StalkerClient, cmds: List<String>, episode: Int?, onCopy: (Int) -> Unit,
+    ): String {
+        var last: Exception? = null
+        for ((i, cmd) in cmds.withIndex()) {
+            repeat(if (i == cmds.lastIndex) 2 else 1) { attempt ->
+                if (attempt > 0) delay(1000)
+                try {
+                    val link = client.vodLink(cmd, episode)
+                    onCopy(i)
+                    return link
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("NovaPlay", "create_link failed for copy $i (try ${attempt + 1}): ${e.message}")
+                    last = e
+                }
+            }
+        }
+        throw last ?: IllegalStateException("No copy to play")
+    }
+
+    /** What went wrong asking the portal for a film, in words. */
+    private fun startProblem(e: Exception): String {
+        val m = e.message.orEmpty()
+        return when {
+            "HTTP 404" in m -> "the provider couldn't find this video's file (HTTP 404). It may have been removed; try another copy or try again later"
+            Regex("HTTP 5\\d\\d").containsMatchIn(m) -> "the provider's server had a problem ($m). Try again in a few minutes"
+            else -> m
+        }
     }
 
     /**

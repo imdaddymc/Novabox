@@ -21,7 +21,11 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** A newer NovaBox published in the GitHub repo's release/version.json. */
-data class UpdateInfo(val versionCode: Int, val versionName: String, val apkUrl: String, val notes: String)
+data class UpdateInfo(
+    val versionCode: Int, val versionName: String, val apkUrl: String, val notes: String,
+    /** The build's dex metadata (its startup profile), so Android compiles the app as it installs it; blank when there is none. */
+    val dmUrl: String = "",
+)
 
 /**
  * In-app updates. Reads release/version.json from the NovaBox GitHub repo, downloads the APK
@@ -32,6 +36,9 @@ object Updater {
     private const val REPO_RAW = "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/"
     const val VERSION_URL = REPO_RAW + "version.json"
     private const val DEFAULT_APK = REPO_RAW + "NovaBox.apk"
+
+    /** The last APK handed to the installer, whether quietly, and whether with its profile: retried without the profile if Android refuses. */
+    @Volatile internal var lastInstall: Triple<File, Boolean, Boolean>? = null
 
     /** Set by [UpdateInstallReceiver] when Android reports that the install failed. */
     val installError = MutableStateFlow<String?>(null)
@@ -58,6 +65,7 @@ object Updater {
                 versionName = o.optString("versionName", "?"),
                 apkUrl = o.optString("apk").ifBlank { DEFAULT_APK },
                 notes = o.optString("notes"),
+                dmUrl = o.optString("dm"),
             )
             if (info.versionCode > BuildConfig.VERSION_CODE) info else null
         }
@@ -99,11 +107,30 @@ object Updater {
         @Suppress("DEPRECATION")
         val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode.toInt() else pkg.versionCode
         if (code <= BuildConfig.VERSION_CODE) throw IOException("the downloaded file isn't newer than this version")
+        // 2.3.2: the startup profile comes too. Without it every update starts uncompiled until the TV's
+        // overnight maintenance gets round to it (on a TCL with a MediaTek chip: 1.5 s to open, with a
+        // 1 s freeze, instead of 0.85 s). Optional: the update still works without it.
+        val dm = dmFor(out)
+        if (info.dmUrl.isNotBlank()) runCatching { downloadDm(info, dm) }.onFailure { dm.delete() }
         progress(1f)
         out
     }
 
     private fun updatesDir(context: Context) = File(context.filesDir, "updates")
+
+    /** The dex metadata file kept next to a downloaded APK. */
+    fun dmFor(apk: File) = File(apk.parentFile, apk.name.removeSuffix(".apk") + ".dm")
+
+    private fun downloadDm(info: UpdateInfo, out: File) {
+        val req = Request.Builder().url(info.dmUrl + (if ('?' in info.dmUrl) "&" else "?") + "v=${info.versionCode}").build()
+        http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val body = r.body ?: throw IOException("empty reply")
+            out.outputStream().use { o -> body.byteStream().use { it.copyTo(o) } }
+        }
+        // A zip holding the profile, else Android has no use for it.
+        if (java.util.zip.ZipFile(out).use { it.getEntry("primary.prof") == null }) throw IOException("not a dex metadata file")
+    }
 
     /** A downloaded update that is newer than this version, with its version name; stale files are removed. */
     fun readyUpdate(context: Context): Pair<File, String>? {
@@ -114,7 +141,7 @@ object Updater {
             @Suppress("DEPRECATION")
             val code = pkg?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode } ?: -1
             if (pkg?.packageName == context.packageName && code > BuildConfig.VERSION_CODE) return f to (pkg.versionName ?: "")
-            f.delete()
+            f.delete(); dmFor(f).delete()
         }
         return null
     }
@@ -150,8 +177,9 @@ object Updater {
      * [quiet]: ask Android to update without the confirm screen. Android 12+ allows that once NovaBox
      * itself installed the current version; otherwise Android still asks.
      */
-    fun install(context: Context, apk: File, quiet: Boolean = false) {
+    fun install(context: Context, apk: File, quiet: Boolean = false, withDm: Boolean = true) {
         installError.value = null
+        val dm = dmFor(apk).takeIf { withDm && it.isFile }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -165,6 +193,11 @@ object Updater {
                     session.fsync(output)
                 }
             }
+            // Android compiles the app with this profile as it installs it (see [download]).
+            if (dm != null) dm.inputStream().use { input ->
+                session.openWrite("base.dm", 0, dm.length()).use { output -> input.copyTo(output); session.fsync(output) }
+            }
+            lastInstall = Triple(apk, quiet, dm != null)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             val pending = PendingIntent.getBroadcast(context, id, Intent(context, UpdateInstallReceiver::class.java), flags)
             session.commit(pending.intentSender)
@@ -184,6 +217,13 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // Android closes the old version; the user reopens NovaBox.
             else -> {
+                // A TV that won't take the profile still gets the update, as before 2.3.2.
+                val last = Updater.lastInstall
+                if (last != null && last.third && status != PackageInstaller.STATUS_FAILURE_ABORTED && status != PackageInstaller.STATUS_FAILURE_STORAGE) {
+                    Updater.lastInstall = null
+                    Updater.dmFor(last.first).delete()
+                    if (runCatching { Updater.install(context, last.first, last.second, withDm = false) }.isSuccess) return
+                }
                 val msg = when (status) {
                     PackageInstaller.STATUS_FAILURE_ABORTED -> "Update cancelled"
                     PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->

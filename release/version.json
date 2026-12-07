@@ -1,6 +1,7 @@
 {
-  "versionCode": 47,
-  "versionName": "2.4.0",
-  "notes": "Lodestar 2.4: the TV guide now matches the rest of the app. Flat colours instead of gradients, the same fonts and weights as the other tabs, normal-case categories under a CATEGORIES heading, and round buttons sized like the app's other buttons.",
-  "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
+  "versionCode": 48,
+  "versionName": "2.4.1",
+  "notes": "Lodestar 2.4.1: opens faster after an update (Android compiles it as it installs, so no slow first start). Films whose link the provider refuses try the film's other copy before giving up, and the error screen shows the title once. In Free TV, Refresh list and Check channels now stay on screen when picked.",
+  "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
+  "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

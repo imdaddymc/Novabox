@@ -189,6 +189,11 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew testDebugUnitTest    # portal protocol tests against a mock portal
 ```
 
+Publishing a release: copy `app-release.apk` to `release/NovaBox.apk` and
+`baselineProfiles/0/app-release.dm` to `release/NovaBox.dm`, and keep `"dm"` in `release/version.json`.
+The app's updater installs the `.dm` with the APK so Android compiles it as it installs (a much faster
+first start on slow TV chips). To install by hand with the same effect: `adb install-multiple -r NovaBox.apk NovaBox.dm`.
+
 ## Project layout
 
 - `data/StalkerClient.kt`: portal protocol (handshake, profile, channels, EPG, VOD, series, stream links, keep-alive)

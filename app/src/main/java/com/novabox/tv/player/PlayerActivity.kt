@@ -263,6 +263,7 @@ class PlayerActivity : ComponentActivity() {
         player.addListener(mainListener!!)
         sharpenOn = sharpenLevel > 0 && adopted == null
         vodReq = req as? PlayRequest.Vod
+        vodReq?.let { com.novabox.tv.data.LastWatched.saveVod(this, AppGraph.profiles.activeId, it) }
 
         setContent {
             NovaTheme {
@@ -271,7 +272,7 @@ class PlayerActivity : ComponentActivity() {
                     is PlayRequest.Vod -> {
                         // Autoplay moves on to the next episode in place.
                         var current by remember { mutableStateOf(req) }
-                        androidx.compose.runtime.key(current) { VodPlayer(current) { n -> vodReq = n; current = n } }
+                        androidx.compose.runtime.key(current) { VodPlayer(current) { n -> vodReq = n; current = n; com.novabox.tv.data.LastWatched.saveVod(this@PlayerActivity, AppGraph.profiles.activeId, n) } }
                     }
                 }
             }
@@ -296,6 +297,9 @@ class PlayerActivity : ComponentActivity() {
             handedOff = com.novabox.tv.ui.LiveHandoff.offer(c, player)
             if (!handedOff) mainListener?.let { player.addListener(it) }
         }
+        // Left by the viewer (Back, Exit, the end of a film): nothing to reopen at the next start,
+        // unless the channel goes on playing behind the Live tab.
+        if (isFinishing && !handedOff) com.novabox.tv.data.LastWatched.clear(this)
     }
     /** Hears episodes' intros and credits (see [SkipTap]). */
     private val skipTap = SkipTap()
@@ -975,6 +979,7 @@ class PlayerActivity : ComponentActivity() {
             epg = emptyList()
             showBanner = true
             bannerUntil = System.currentTimeMillis() + 5000
+            com.novabox.tv.data.LastWatched.saveLive(this@PlayerActivity, AppGraph.profiles.activeId, c, req.direct)
             if (req.direct) {
                 triedFeeds.clear(); triedFeeds += c.cmd
                 play(c.cmd)

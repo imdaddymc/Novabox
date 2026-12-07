@@ -105,6 +105,24 @@ class AppViewModel : ViewModel() {
     }
 
     fun push(r: Route) { backStack.add(r) }
+
+    /**
+     * What to reopen at start from [saved] (see LastWatched): a live channel within [list] (so ▲ ▼
+     * zap as usual), a film or episode at its saved position. Null if it was another profile's.
+     */
+    fun resumeRequest(saved: com.novabox.tv.data.LastWatched.Saved, activeId: String?, list: List<Channel>): PlayRequest? {
+        if (saved.profileId.isNotEmpty() && activeId != null && saved.profileId != activeId) return null
+        return when (saved) {
+            is com.novabox.tv.data.LastWatched.Saved.Live ->
+                if (saved.direct) PlayRequest.Live(listOf(saved.channel), 0, direct = true)
+                else list.indexOfFirst { it.id == saved.channel.id }.let { i ->
+                    if (i >= 0) PlayRequest.Live(list, i) else PlayRequest.Live(listOf(saved.channel), 0)
+                }
+            // Through Continue watching when it's there: same position, and episodes keep autoplaying.
+            is com.novabox.tv.data.LastWatched.Saved.Vod ->
+                saved.request.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }?.takeIf { !it.watched }?.toRequest() ?: saved.request
+        }
+    }
     /** Set when coming back from a details page, so the grid can re-focus the poster. */
     var restoreFocus = false
 

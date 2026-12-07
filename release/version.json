@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "2.0.1",
-  "notes": "Lodestar 2.0.1: the TV guide opens as soon as you move onto it (it's now at the top of the Live TV categories). The channel you were watching keeps playing in the guide while you look for another. New search button in the guide finds shows on now across all your channels.",
+  "versionCode": 39,
+  "versionName": "2.0.2",
+  "notes": "Lodestar 2.0.2: when Lodestar starts again, it picks up what you were watching when it closed: the same channel, or your film or episode where you left off.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

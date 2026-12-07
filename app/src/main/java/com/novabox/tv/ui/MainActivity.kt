@@ -1,5 +1,7 @@
 package com.novabox.tv.ui
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     /** The splash always shows for a moment at launch; keys pressed meanwhile would move focus unseen underneath. */
     private var splashIntro by androidx.compose.runtime.mutableStateOf(true)
+    /** What to reopen once connected, read at a fresh start. */
+    private var resumeAtStart: com.novabox.tv.data.LastWatched.Saved? = null
     /** Corner cards wait while the player (or anything else) covers the app. */
     private var resumed by androidx.compose.runtime.mutableStateOf(false)
 
@@ -61,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Not again when the TV recreates the activity (e.g. a resolution change).
         if (savedInstanceState != null) splashIntro = false
+        else resumeAtStart = com.novabox.tv.data.LastWatched.load(this)
         AppGraph.init(this)
         vm.start()
         setContent {
@@ -77,6 +82,24 @@ class MainActivity : ComponentActivity() {
                     Toast(vm)
                     // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
                     LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }
+                    // Starting again: back to what was playing when the app closed (2.0.2).
+                    if (resumeAtStart != null) LaunchedEffect(Unit) {
+                        val saved = resumeAtStart ?: return@LaunchedEffect
+                        resumeAtStart = null
+                        delay(SPLASH_MS)
+                        val home = kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                            androidx.compose.runtime.snapshotFlow { vm.route }.first { it == Route.Home }
+                        } ?: return@LaunchedEffect
+                        // A portal channel waits (a little) for the channel list, so ▲ ▼ work in the player.
+                        if (saved is com.novabox.tv.data.LastWatched.Saved.Live && !saved.direct) {
+                            kotlinx.coroutines.withTimeoutOrNull(20_000) { androidx.compose.runtime.snapshotFlow { vm.channels }.first { it.isNotEmpty() } }
+                        }
+                        val req = vm.resumeRequest(saved, com.novabox.tv.data.AppGraph.profiles.activeId, vm.channels) ?: return@LaunchedEffect
+                        if (home == Route.Home && vm.route == Route.Home) {
+                            vm.showToast("Picking up where you left off")
+                            play(req)
+                        }
+                    }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = splashIntro, enter = fadeIn(), exit = fadeOut(androidx.compose.animation.core.tween(450)),
                     ) { SplashScreen() }

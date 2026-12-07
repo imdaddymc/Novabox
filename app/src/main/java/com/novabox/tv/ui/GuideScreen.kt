@@ -259,7 +259,9 @@ fun TvGuide(
                             val cells = remember(entries, windowStart) {
                                 if (entries == null) listOf(GuideCell(null, windowStart, windowEnd)) else guideCells(entries, windowStart, windowEnd)
                             }
-                            val entryCell = if (index == listState.firstVisibleItemIndex) cells.firstOrNull { now >= it.start && now < it.end } ?: cells.first() else null
+                            // Only the rows whose answer changes recompose while the guide scrolls (weak TV GPUs/CPUs).
+                            val isFirst by remember(index) { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex == index } }
+                            val entryCell = if (isFirst) cells.firstOrNull { now >= it.start && now < it.end } ?: cells.first() else null
                             Row(Modifier.height(58.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ChannelTile(c, nameW, focusedRow = info?.first?.id == c.id)
                                 Spacer(Modifier.width(gap))

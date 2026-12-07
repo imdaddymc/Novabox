@@ -1,6 +1,6 @@
 {
-  "versionCode": 43,
-  "versionName": "2.2.0",
-  "notes": "Lodestar 2.2: on a show's page, press \u25bc from an episode to mark it watched or unwatched, or to mark every earlier episode (earlier seasons too) watched in one go.",
+  "versionCode": 44,
+  "versionName": "2.2.1",
+  "notes": "Lodestar 2.2.1: fixes from a debugging pass. The fit-to-screen offer no longer keeps coming back (and taking over OK) on channels that change quality; smoother TV guide scrolling; Continue watching remembers your place; multi-view's channel picker shows your latest favourites; channel logos no longer crash Android 6 boxes.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

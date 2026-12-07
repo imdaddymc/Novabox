@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -438,10 +439,10 @@ class MultiViewActivity : ComponentActivity() {
     /** Categories on the left, their channels on the right; OK on a channel puts it in the picture. */
     @Composable
     private fun ChannelPicker(current: Channel?, onPick: (Channel) -> Unit, onDismiss: () -> Unit) {
-        val favs = AppGraph.favorites.channels.value
-        val recent = AppGraph.recent.channels.value
+        val favs by AppGraph.favorites.channels.collectAsState()
+        val recent by AppGraph.recent.channels.collectAsState()
         val all = pool
-        val groups: List<Pair<String, List<Channel>>> = remember {
+        val groups: List<Pair<String, List<Channel>>> = remember(favs, recent) {
             if (direct) listOf("Free TV" to all)
             else buildList {
                 val f = favs.mapNotNull { x -> all.firstOrNull { it.id == x.id } }

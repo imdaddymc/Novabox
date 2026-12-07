@@ -1053,11 +1053,16 @@ class PlayerActivity : ComponentActivity() {
         var fitAsk by remember { mutableStateOf(false) }
         val screen = androidx.compose.ui.platform.LocalConfiguration.current
         DisposableEffect(channel?.id) {
+            // Offered once per tune: a stream that switches quality changes size every few seconds, and
+            // each offer used to bring the chip back and take over OK (the menu wouldn't open).
+            var offered = false
             val l = object : Player.Listener {
                 override fun onVideoSizeChanged(v: VideoSize) {
                     val c = channel ?: return
+                    if (offered || v.width <= 0 || v.height <= 0) return
                     if (FitScreen.isOn(this@PlayerActivity, c.id) ||
                         FitScreen.mismatch(v.width, v.height, v.pixelWidthHeightRatio, screen.screenWidthDp.toFloat(), screen.screenHeightDp.toFloat())) {
+                        offered = true
                         fitOfferUntil = System.currentTimeMillis() + 8000
                     }
                 }

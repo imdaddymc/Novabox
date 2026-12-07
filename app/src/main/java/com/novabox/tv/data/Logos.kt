@@ -67,7 +67,7 @@ object Logos {
             }
             if (pick != null) {
                 out[c.name] = pick.second
-                votes.getOrPut(c.genreId) { HashMap() }.merge(pick.first, 1, Int::plus)
+                votes.getOrPut(c.genreId) { HashMap() }.let { m -> m[pick.first] = (m[pick.first] ?: 0) + 1 }  // merge() needs Android 7
             } else if (cands.size > 1) hard += c
         }
         for (c in hard) {

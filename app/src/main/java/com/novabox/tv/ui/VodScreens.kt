@@ -474,9 +474,15 @@ private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit
         if (removedAt >= 0 && entries.isNotEmpty()) { kotlinx.coroutines.delay(60); runCatching { refocus.requestFocus() } }
     }
     if (entries.isEmpty()) { CenterMessage("Nothing to continue. Films and episodes you stop part-way show up here."); return }
+    // Like the other grids: coming back in lands on the title you were on, else the first (2.2.1).
+    val grid = remember { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    val spot = remember { GridSpot() }
+    var at by remember { mutableIntStateOf(0) }
     Column {
     Text("Hold OK on a title to remove it from this list.", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
     LazyVerticalGrid(
+        modifier = Modifier.gridSpot(spot, grid) { at.coerceAtMost(entries.lastIndex) },
+        state = grid,
         columns = GridCells.Fixed(5),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -491,7 +497,9 @@ private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit
                 onClick = { onOpen(e) },
                 progress = e.fraction,
                 onLongClick = { removedAt = index; onRemove(e) },
-                modifier = if (removedAt >= 0 && index == removedAt.coerceAtMost(entries.lastIndex)) Modifier.focusRequester(refocus) else Modifier,
+                onFocus = { at = index },
+                modifier = (if (removedAt >= 0 && index == removedAt.coerceAtMost(entries.lastIndex)) Modifier.focusRequester(refocus) else Modifier)
+                    .spotItem(spot, index == at.coerceAtMost(entries.lastIndex)),
             )
         }
     }

@@ -86,8 +86,15 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val addedAt = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
     val pre = addedAt + 1
 
+    // Back anywhere off the category list (posters, or focus lost after a details page or the player)
+    // lands on the selected category; Back from there goes on to the tab bar (2.0.3).
+    var onCategories by remember { mutableStateOf(false) }
+    val backScope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(enabled = !onCategories && !vm.tabsHaveFocus && cats.isNotEmpty()) {
+        backScope.launch { cf.focusSelected() }
+    }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.width(210.dp).fillMaxHeight()) {
+        Column(Modifier.width(210.dp).fillMaxHeight().onFocusChanged { onCategories = it.hasFocus }) {
             SectionTitle("CATEGORIES")
             if (cats.isEmpty()) Text("Loading…", color = Palette.muted)
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
@@ -154,7 +161,9 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
 internal class CategoryFocus {
     val list = androidx.compose.foundation.lazy.LazyListState()
     val selected = FocusRequester()
-    var attached = false
+    /** The selected row currently on screen (null when scrolled away). A token, so one row's leaving can't undo the next row's arrival. */
+    var owner: Any? = null
+    val attached get() = owner != null
     var selectedIndex = -1
 
     /** Back from the content: focus the selected category, scrolling the list to it if needed. */
@@ -171,16 +180,34 @@ internal class CategoryFocus {
 @Composable internal fun rememberCategoryFocus(): CategoryFocus = remember { CategoryFocus() }
 
 /** The category list itself: entering it goes to the selected category. */
+/**
+ * When the selected category has scrolled off the list, focus waits while the list scrolls back to it
+ * (2.0.3: it used to land on the first category showing).
+ */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun Modifier.categoryList(cf: CategoryFocus): Modifier =
-    this.focusProperties { enter = { if (cf.attached) cf.selected else FocusRequester.Default } }.focusGroup()
+@Composable
+internal fun Modifier.categoryList(cf: CategoryFocus): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.focusProperties {
+        enter = {
+            when {
+                cf.attached -> cf.selected
+                cf.selectedIndex >= 0 -> { scope.launch { cf.focusSelected() }; FocusRequester.Cancel }
+                else -> FocusRequester.Default
+            }
+        }
+    }.focusGroup()
+}
 
 /** On each category row; [index] is its position in the list. */
 @Composable
 internal fun Modifier.categoryItem(cf: CategoryFocus, index: Int, isSelected: Boolean): Modifier {
     if (!isSelected) return this
     androidx.compose.runtime.SideEffect { cf.selectedIndex = index }
-    androidx.compose.runtime.DisposableEffect(cf) { cf.attached = true; onDispose { cf.attached = false } }
+    androidx.compose.runtime.DisposableEffect(cf, index) {
+        val me = Any(); cf.owner = me
+        onDispose { if (cf.owner === me) cf.owner = null }
+    }
     return this.focusRequester(cf.selected)
 }
 
@@ -420,8 +447,11 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
             vm.restoreFocus = false
             if (list.lastOpened >= 0) {
                 state.scrollToItem(list.lastOpened)
-                kotlinx.coroutines.delay(60)
-                runCatching { restore.requestFocus() }
+                // A slow TV may not have drawn the poster yet: keep trying for a moment.
+                repeat(15) {
+                    kotlinx.coroutines.delay(60)
+                    if (runCatching { restore.requestFocus() }.isSuccess) return@LaunchedEffect
+                }
             }
         }
     }

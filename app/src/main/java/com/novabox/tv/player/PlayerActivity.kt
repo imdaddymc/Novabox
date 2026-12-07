@@ -280,6 +280,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private var sharpenOn = false
+    /** The stream address last handed to the player. */
+    private var lastUrl = ""
     private var mainListener: Player.Listener? = null
     /** The live channel on screen, kept playing behind the Live tab after Back. */
     private var liveChannel: com.novabox.tv.data.Channel? = null
@@ -335,6 +337,8 @@ class PlayerActivity : ComponentActivity() {
     /** [forceHls]: treat the stream as HLS even when its address doesn't end in .m3u8. */
     private fun play(url: String, forceHls: Boolean = false) {
         streamSerial++
+        lastUrl = url
+        android.util.Log.i("NovaPlay", "play ${if (forceHls) "(hls) " else ""}$url")
         skipTap.anchorMs = 0
         val item = MediaItem.Builder().setUri(url).apply {
             when {
@@ -538,6 +542,7 @@ class PlayerActivity : ComponentActivity() {
         // Best version: better copies of this film the portal also carries ("… - 4K"), tried first.
         var copies by remember { mutableStateOf<List<String>>(emptyList()) }
         var copyIndex by remember { mutableIntStateOf(0) }
+        var fixStep by remember { mutableIntStateOf(0) }
         LaunchedEffect(req) {
             try {
                 val saved = req.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }
@@ -609,7 +614,43 @@ class PlayerActivity : ComponentActivity() {
                 }
                 return@usePlayerError
             }
-            status = "This video couldn't play: ${streamProblem(it)}. Press Back to return."
+            // "Format isn't supported" (2.0.3): before giving up, try the usual ways round it, one at a time.
+            val code = it
+            android.util.Log.w("NovaPlay", "vod error $code on $lastUrl (fix step $fixStep)")
+            val formatProblem = "PARSING" in code || "DECODER" in code || "DECODING" in code || "UNSUPPORTED" in code
+            if (formatProblem && fixStep < 4) {
+                val at = player.currentPosition.coerceAtLeast(0).takeIf { p -> p > 0 } ?: resumedAt
+                status = "Trying another way to play this…"
+                scope.launch {
+                    while (fixStep < 4) {
+                        val step = fixStep++
+                        val tried = runCatching {
+                            when (step) {
+                                // 1. A stream address that doesn't say it's HLS but is.
+                                0 -> if (lastUrl.isNotBlank() && !lastUrl.contains(".m3u8", true)) { play(lastUrl, forceHls = true); true } else false
+                                // 2. A fresh link without the episode number, for portals that mix it into a file's link.
+                                1 -> if (!req.direct) {
+                                    val client = AppGraph.client ?: error("Not connected")
+                                    play(client.vodLink(copies.getOrNull(copyIndex) ?: req.cmd, req.episode, withSeries = req.episode == null)); true
+                                } else false
+                                // 3. Another file of the episode, when the portal has more than one (a lower quality may suit the TV).
+                                2 -> if (!req.direct && req.cmd.startsWith(com.novabox.tv.data.StalkerClient.EPISODE_PREFIX)) {
+                                    val client = AppGraph.client ?: error("Not connected")
+                                    play(client.vodLink(req.cmd, req.episode, withSeries = false, filePick = 1)); true
+                                } else false
+                                // 4. Without the sharpen filter, which some TVs can't run on every video.
+                                else -> if (sharpenOn) {
+                                    sharpenOn = false; player.setVideoEffects(emptyList()); play(lastUrl); true
+                                } else false
+                            }
+                        }.getOrDefault(false)
+                        if (tried) { if (at > 0) player.seekTo(at); status = null; return@launch }
+                    }
+                    status = "This video couldn't play: ${streamProblem(code)} ($code). Press Back to return."
+                }
+                return@usePlayerError
+            }
+            status = "This video couldn't play: ${streamProblem(it)} ($code). Press Back to return."
         }
 
         fun poke() { controls = true; hideAt = System.currentTimeMillis() + 5000 }

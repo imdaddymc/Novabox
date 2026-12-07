@@ -258,7 +258,7 @@ class AppViewModel : ViewModel() {
     var guideOpen by mutableStateOf(false)
     var guideGenre by mutableStateOf<String?>(null)
     /** The tab bar has focus: only a move from there into the TV Guide tab opens the full guide. */
-    var tabsHaveFocus = false
+    var tabsHaveFocus by mutableStateOf(false)
     /** The guide's search text; blank shows the guide itself. */
     var guideQuery by mutableStateOf("")
 

@@ -55,12 +55,13 @@ class CategoryFocusTest {
     private var selected by mutableStateOf(cats[0])
     private var loaded by mutableStateOf(true)
     private val start = FocusRequester()
+    private lateinit var cfRef: CategoryFocus
 
     @Composable
     private fun Screen(startAt: String) {
         NovaTheme {
             val entry = rememberContentEntry { selected }
-            val cf = rememberCategoryFocus()
+            val cf = rememberCategoryFocus().also { cfRef = it }
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(Modifier.width(210.dp)) {
                     LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
@@ -121,6 +122,21 @@ class CategoryFocusTest {
         press(Key.Back)
         rule.onNodeWithText(cats[0]).assertIsFocused()
         assertEquals(cats[0], selected)
+    }
+
+    /** ◀ from the posters when the selected category has scrolled off the list (2.0.3: landed on the first one showing). */
+    @Test fun leftReachesCategoryScrolledAway() {
+        rule.setContent { Screen(cats[0]) }
+        focusStart(cats[0])
+        repeat(20) { press(Key.DirectionDown) }
+        val far = selected
+        press(Key.DirectionCenter)
+        rule.onNodeWithText("Poster 1").assertIsFocused()
+        rule.runOnIdle { kotlinx.coroutines.runBlocking { cfRef.list.scrollToItem(0) } }
+        rule.waitForIdle()
+        press(Key.DirectionLeft)
+        rule.waitUntil(2000) { runCatching { rule.onNodeWithText(far).assertIsFocused() }.isSuccess }
+        assertEquals(far, selected)
     }
 
     /** A category far down the list, scrolled off screen while you were in its posters. */

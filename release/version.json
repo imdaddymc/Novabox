@@ -1,6 +1,6 @@
 {
-  "versionCode": 39,
-  "versionName": "2.0.2",
-  "notes": "Lodestar 2.0.2: the Live TV tab is now the TV guide. Lodestar reopens what you were watching when it starts again. Faster channel switching. Channels that don't fill your screen can be stretched to fit (OK, then keep or go back). Remove channels from Recent and titles from Continue watching with a button.",
+  "versionCode": 40,
+  "versionName": "2.0.3",
+  "notes": "Lodestar 2.0.3: TV show episodes that say their format isn't supported now try other ways to play (another link, another file, without sharpening) before giving up. Back in Movies and Series always returns to the category you were in, and moving left from the shows no longer jumps to the first category.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

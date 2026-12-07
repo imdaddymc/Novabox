@@ -499,7 +499,8 @@ class StalkerClient(val profile: Profile) {
     }
 
     /** The play command of an episode whose files are listed separately: the best-quality video file. */
-    private suspend fun episodeFileCmd(ref: String): String {
+    /** [pick] 0 is the best-quality file, 1 the next, and so on (a TV that can't play one may play another). */
+    private suspend fun episodeFileCmd(ref: String, pick: Int = 0): String {
         val (type, movie, season, episode, cat) = ref.removePrefix(EPISODE_PREFIX).split('|').let { it + List(5) { "" } }
         val js = call(
             mapOf(
@@ -510,16 +511,18 @@ class StalkerClient(val profile: Profile) {
         val a = js?.optJSONArray("data") ?: JSONArray()
         val files = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
             .filter { it.optString("cmd").let { c -> c.isNotBlank() && c != "null" } && it.optString("file_type", "video") == "video" }
-        val best = files.maxByOrNull { it.optString("quality").toIntOrNull() ?: 0 }
-            ?: throw PortalException("The portal has no video file for this episode")
+        val ranked = files.sortedByDescending { it.optString("quality").toIntOrNull() ?: 0 }
+        if (ranked.isEmpty()) throw PortalException("The portal has no video file for this episode")
+        val best = ranked.getOrNull(pick) ?: throw PortalException("No other file for this episode")
         return best.optString("cmd")
     }
 
-    suspend fun vodLink(cmd0: String, episode: Int? = null): String {
-        val cmd = if (cmd0.startsWith(EPISODE_PREFIX)) episodeFileCmd(cmd0) else cmd0
+    /** [withSeries] false leaves out the episode number (some portals hand back a broken link for a file with it). */
+    suspend fun vodLink(cmd0: String, episode: Int? = null, withSeries: Boolean = true, filePick: Int = 0): String {
+        val cmd = if (cmd0.startsWith(EPISODE_PREFIX)) episodeFileCmd(cmd0, filePick) else cmd0
         val js = call(
             mapOf(
-                "type" to "vod", "action" to "create_link", "cmd" to cmd, "series" to (episode?.toString() ?: ""),
+                "type" to "vod", "action" to "create_link", "cmd" to cmd, "series" to (episode?.takeIf { withSeries }?.toString() ?: ""),
                 "forced_storage" to "", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0",
             )
         ).optJSONObject("js")

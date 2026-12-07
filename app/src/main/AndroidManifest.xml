@@ -27,6 +27,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NovaBox"
         android:usesCleartextTraffic="true">
+        <profileable android:shell="true" />
 
         <activity
             android:name=".ui.MainActivity"

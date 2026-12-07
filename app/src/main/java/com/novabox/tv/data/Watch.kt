@@ -77,8 +77,8 @@ class WatchStore(context: Context) {
     private fun persist() {
         val all = _entries.value.values
         fun write(pid: String, list: List<WatchEntry>) {
-            // Keep the newest 300 per profile so the store stays small.
-            val keep = list.sortedByDescending { it.updatedAt }.take(300)
+            // Keep the newest 2,000 per profile (episodes marked watched in bulk are small, see [mark]).
+            val keep = list.sortedByDescending { it.updatedAt }.take(2000)
             prefs.edit().putString("w_$pid", JSONArray(keep.map { it.toJson() }).toString()).apply()
         }
         write(DEBRID, all.filter { it.key.startsWith("d:") })
@@ -100,6 +100,23 @@ class WatchStore(context: Context) {
         _entries.value = _entries.value + (e.key to saved)
         persist()
         if (done && !wasDone && e.key.startsWith("m:")) onFilmFinished?.invoke(saved)
+    }
+
+    /**
+     * Marks episodes watched or not (2.2), oldest first in [list] so the last one counts as the most
+     * recent (it decides "Next episode"), unless [olderThan] puts them all before that time.
+     * Entries already saved keep their details.
+     */
+    fun mark(list: List<WatchEntry>, watched: Boolean, olderThan: Long? = null) {
+        if (list.isEmpty()) return
+        // [olderThan]: earlier episodes marked in bulk stay older than what you already watched further on.
+        val now = (olderThan ?: System.currentTimeMillis()) - list.size - 1
+        val changed = list.mapIndexed { i, e ->
+            val old = _entries.value[e.key]
+            e.key to (old ?: e).copy(watched = watched, positionMs = 0, updatedAt = now + i + 1)
+        }
+        _entries.value = _entries.value + changed
+        persist()
     }
 
     fun setWatched(key: String, watched: Boolean) {

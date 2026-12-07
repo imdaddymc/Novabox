@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
@@ -544,7 +546,7 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
 }
 
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit) {
     val saved by AppGraph.watchlist.items.collectAsState()
     val onList = saved.any { it.id == item.id && it.kind == item.kind }
@@ -675,10 +677,16 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 val aboutView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
                                 var epMoves by remember { mutableIntStateOf(0) }
                                 LaunchedEffect(epMoves) { if (epMoves > 0) runCatching { aboutView.bringIntoView() } }
-                                LazyRow(state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                                // ▲ from the buttons below returns to the episode you were on.
+                                val epSpot = remember(item.id, season.id) { GridSpot() }
+                                LazyRow(
+                                    state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.focusProperties { enter = { if (epSpot.attached) epSpot.req else FocusRequester.Default } }.focusGroup(),
+                                ) {
                                     items(season.episodes) { ep ->
                                         val w = watch[WatchEntry.episodeKey(item, season, ep)]
                                         FocusSurface(
+                                            modifier = Modifier.spotItem(epSpot, ep == shownEp),
                                             onClick = { onPlay(episodeRequest(item, season, ep)) },
                                             focusedScale = 1.08f,
                                             onFocus = { shownEp = ep; epMoves++ },
@@ -704,6 +712,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 }
                                 shownEp?.let { ep ->
                                     EpisodeAbout(ep, episodeTextFor(season, ep, vm.seasons.size, online), Modifier.bringIntoViewRequester(aboutView))
+                                    EpisodeMarks(vm, item, vm.seasons, seasonIdx, ep, watch)
                                 }
                             }
                         }
@@ -712,6 +721,50 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                 item { Spacer(Modifier.height(40.dp)) }
             }
         }
+    }
+}
+
+/** A watched mark for one episode, as [WatchStore.mark] saves it. Only [withItem] ones carry the show (it's large). */
+internal fun episodeMark(item: VodItem, season: Season, ep: Int, withItem: Boolean) = WatchEntry(
+    key = WatchEntry.episodeKey(item, season, ep), title = item.name, subtitle = "${season.name} · Episode $ep",
+    poster = if (withItem) item.poster else "", cmd = if (withItem) season.cmdFor(ep) else "", episode = ep, direct = false,
+    positionMs = 0, durationMs = 0, updatedAt = 0, watched = true, item = if (withItem) item else null,
+)
+
+/** Every episode before [ep] of season [si], earlier seasons included, oldest first. */
+internal fun earlierEpisodes(seasons: List<Season>, si: Int, ep: Int): List<Pair<Season, Int>> =
+    seasons.take(si).flatMap { s -> s.episodes.map { s to it } } +
+        seasons.getOrNull(si)?.let { s -> s.episodes.takeWhile { it != ep }.map { s to it } }.orEmpty()
+
+/**
+ * Under the focused episode (2.2): mark it watched or not, and mark every earlier episode watched in
+ * one go. Plain buttons: ▼ from the episode row.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun EpisodeMarks(vm: AppViewModel, item: VodItem, seasons: List<Season>, si: Int, ep: Int, watch: Map<String, WatchEntry>) {
+    val season = seasons.getOrNull(si) ?: return
+    val key = WatchEntry.episodeKey(item, season, ep)
+    val watched = watch[key]?.watched == true
+    val earlier = remember(seasons, si, ep) { earlierEpisodes(seasons, si, ep) }
+    val unwatchedEarlier = earlier.count { (s, e) -> watch[WatchEntry.episodeKey(item, s, e)]?.watched != true }
+    val first = remember { FocusRequester() }
+    // ▼ from the episodes always lands on the first button.
+    Row(Modifier.padding(start = 10.dp, top = 4.dp).focusProperties { enter = { first } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        NovaButton(if (watched) "Mark unwatched" else "Mark watched", {
+            AppGraph.watch.mark(listOf(episodeMark(item, season, ep, withItem = true)), watched = !watched)
+            vm.showToast(if (watched) "Episode $ep marked unwatched" else "Episode $ep marked watched")
+        }, modifier = Modifier.focusRequester(first), icon = Icons.Filled.Check)
+        if (earlier.isNotEmpty()) NovaButton("Mark all earlier watched", {
+            val marks = earlier.filter { (s, e) -> watch[WatchEntry.episodeKey(item, s, e)]?.watched != true }
+                .let { l -> l.mapIndexed { i, (s, e) -> episodeMark(item, s, e, withItem = i == l.lastIndex) } }
+            val keys = marks.map { it.key }.toSet()
+            // Already watched further on (this episode, say): that stays the latest, so Next goes on from there.
+            val later = watch.values.filter { it.key.startsWith("e:${item.id}:") && it.key !in keys }.minOfOrNull { it.updatedAt }
+            AppGraph.watch.mark(marks, watched = true, olderThan = later)
+            vm.showToast(if (marks.isEmpty()) "Earlier episodes were already watched" else "${marks.size} earlier episode${if (marks.size == 1) "" else "s"} marked watched")
+        }, icon = Icons.Filled.DoneAll)
+        if (earlier.isNotEmpty() && unwatchedEarlier > 0) Text("$unwatchedEarlier earlier unwatched", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.align(Alignment.CenterVertically))
     }
 }
 

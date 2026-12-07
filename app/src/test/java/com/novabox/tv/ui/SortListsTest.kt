@@ -15,6 +15,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -62,9 +64,13 @@ class SortListsTest {
         rule.mainClock.autoAdvance = true
     }
 
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun favouritesSort() {
         val vm = vm().apply { tab = HomeTab.FAVORITES }
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        // Into the page, so the tab menu folds away (2.5).
+        rule.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionRight) }
         rule.waitForIdle()
         // Recently added: Alpha (added last) comes first.
         assertTrue(left("Alpha Sports") < left("Zeta News") && left("Zeta News") < left("CTV"))

@@ -1,7 +1,7 @@
 {
-  "versionCode": 49,
-  "versionName": "2.4.2",
-  "notes": "Lodestar 2.4.2: Watchlist and Favourites on film and series pages are now round icons (filled when added). On-screen Back buttons are gone from film and series pages, the TV guide, the player and the network check; the remote's Back button does the same job.",
+  "versionCode": 50,
+  "versionName": "2.5.0",
+  "notes": "Lodestar 2.5: the tabs now run down the left side. Move right into a tab and the menu folds away; press ◀ past the categories, or Back from the categories, and it comes back on the tab you were on. ▲ ▼ move between tabs.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

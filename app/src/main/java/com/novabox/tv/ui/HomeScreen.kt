@@ -40,10 +40,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -68,10 +75,16 @@ private fun HomeTab.icon(): ImageVector = when (this) {
     HomeTab.SETTINGS -> Icons.Filled.Settings
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Unit) {
     var tabsFocused by remember { mutableStateOf(false) }
     val tabFocus = remember { HomeTab.entries.associateWith { FocusRequester() } }
+    // The tab menu sits down the left side (2.5). It is open while it has focus (and at start), and
+    // folds away once you move right into a tab's categories or content. ◀ past the first column,
+    // or Back past the categories, opens it again on the tab you're on.
+    var railOpen by remember { mutableStateOf(true) }
+    fun focusTab() { railOpen = true; runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
 
     LaunchedEffect(Unit) {
         val gridWillRestore = vm.restoreFocus && when (vm.tab) {
@@ -81,19 +94,19 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         }
         if (!gridWillRestore) {
             vm.restoreFocus = false
-            runCatching { tabFocus.getValue(vm.tab).requestFocus() }
-        }
+            focusTab()
+        } else railOpen = false
     }
 
     // A corner card closed: give focus back to the tab you're on.
     val refocusSeen = remember { vm.refocus }
-    LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
+    LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) focusTab() }
 
-    // Back from the content jumps to the tab bar; Back on the tab bar leaves the app.
+    // Back from the content jumps to the tab menu; Back on the tab menu leaves the app.
     var lastBack by remember { mutableStateOf(0L) }
     BackHandler {
         if (!tabsFocused) {
-            runCatching { tabFocus.getValue(vm.tab).requestFocus() }
+            focusTab()
         } else if (System.currentTimeMillis() - lastBack < 2500) {
             onExit()
         } else {
@@ -102,11 +115,11 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         }
     }
 
-    // The full-screen TV guide covers the tab bar; leaving it lands back on the Live TV tab.
+    // The full-screen TV guide covers the tab menu; leaving it lands back on the TV Guide tab.
     var wasGuide by remember { mutableStateOf(false) }
     LaunchedEffect(vm.guideOpen) {
         if (vm.guideOpen) wasGuide = true
-        else if (wasGuide) { kotlinx.coroutines.delay(60); runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
+        else if (wasGuide) { kotlinx.coroutines.delay(60); focusTab() }
     }
     if (vm.guideOpen && vm.tab == HomeTab.LIVE && vm.client != null) {
         GuideFullScreen(vm, onPlay)
@@ -114,65 +127,85 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
-                contentDescription = "Lodestar",
-                modifier = Modifier.size(40.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) { Row(
-                Modifier.onFocusChanged { tabsFocused = it.hasFocus; vm.tabsHaveFocus = it.hasFocus }
-                    // Tabs change only when the user moves along the bar. If focus lands on a tab
-                    // for another reason (the focused button vanished), it is sent back to the
-                    // current tab instead of silently switching pages.
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        val step = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> return@onPreviewKeyEvent false }
-                        val tabs = vm.visibleTabs
-                        val next = tabs.getOrNull(tabs.indexOf(vm.tab) + step)
-                        if (next != null) { vm.tab = next; runCatching { tabFocus.getValue(next).requestFocus() } }
-                        true
+    val railWidth by androidx.compose.animation.core.animateDpAsState(if (railOpen) 236.dp else 0.dp, label = "rail")
+    Row(Modifier.fillMaxSize()) {
+        // ---- The tab menu. Kept in place at zero width when folded, so ◀ and Back can still reach it.
+        Column(
+            Modifier.width(railWidth).fillMaxHeight().clipToBounds()
+                .background(Palette.glass)
+                .onFocusChanged {
+                    tabsFocused = it.hasFocus; vm.tabsHaveFocus = it.hasFocus
+                    if (it.hasFocus) railOpen = true
+                }
+                // Tabs change only when the user moves along the menu. If focus lands on a tab
+                // for another reason (the focused button vanished), it is sent back to the
+                // current tab instead of silently switching pages.
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val step = when (e.key) {
+                        Key.DirectionUp -> -1
+                        Key.DirectionDown -> 1
+                        Key.DirectionLeft -> return@onPreviewKeyEvent true
+                        else -> return@onPreviewKeyEvent false
                     }
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .background(Palette.glass, RoundedCornerShape(50))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                vm.visibleTabs.forEach { t ->
-                    FocusSurface(
-                        onClick = { vm.tab = t },
-                        onFocus = { if (vm.tab != t) runCatching { tabFocus.getValue(vm.tab).requestFocus() } },
-                        selected = vm.tab == t,
-                        shape = RoundedCornerShape(50),
-                        focusedScale = 1.08f,
-                        container = androidx.compose.ui.graphics.Color.Transparent,
-                        modifier = Modifier.focusRequester(tabFocus.getValue(t)),
-                    ) { focused ->
-                        // Every tab is just its icon. The tab under the remote's focus slides open
-                        // to show its name, so the whole bar always fits on screen.
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(t.icon(), t.label, Modifier.size(22.dp))
-                            AnimatedVisibility(
-                                visible = focused,
-                                enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
-                            ) {
-                                Text(t.label, Modifier.padding(start = 8.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    val tabs = vm.visibleTabs
+                    val next = tabs.getOrNull(tabs.indexOf(vm.tab) + step)
+                    if (next != null) { vm.tab = next; runCatching { tabFocus.getValue(next).requestFocus() } }
+                    true
+                },
+        ) {
+            Column(Modifier.width(236.dp).fillMaxHeight().padding(start = 40.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
+                        contentDescription = "Lodestar",
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Clock()
+                }
+                Spacer(Modifier.height(26.dp))
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    vm.visibleTabs.forEach { t ->
+                        FocusSurface(
+                            onClick = { vm.tab = t },
+                            onFocus = { if (vm.tab != t) runCatching { tabFocus.getValue(vm.tab).requestFocus() } },
+                            selected = vm.tab == t,
+                            shape = RoundedCornerShape(50),
+                            focusedScale = 1.04f,
+                            container = androidx.compose.ui.graphics.Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().focusRequester(tabFocus.getValue(t)),
+                        ) { _ ->
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(t.icon(), null, Modifier.size(22.dp))
+                                Text(t.label, Modifier.padding(start = 14.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
-            } }
-            Clock()
+            }
         }
         UpdateReadyDialog(vm)
-        Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, bottom = 24.dp)) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight()
+                .padding(start = if (railOpen) 28.dp else 48.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
+                .onFocusChanged { if (it.hasFocus) railOpen = false }
+                // ◀ with nothing further left inside the tab opens the menu on the tab you're on.
+                // Other ways out of the page (▲ off the top) go nowhere.
+                .focusProperties {
+                    exit = { dir ->
+                        when (dir) {
+                            androidx.compose.ui.focus.FocusDirection.Left -> { railOpen = true; tabFocus.getValue(vm.tab) }
+                            androidx.compose.ui.focus.FocusDirection.Up, androidx.compose.ui.focus.FocusDirection.Down,
+                            androidx.compose.ui.focus.FocusDirection.Right -> FocusRequester.Cancel
+                            else -> FocusRequester.Default
+                        }
+                    }
+                }
+                .focusGroup(),
+        ) {
             val needsPortal = vm.tab in setOf(HomeTab.LIVE, HomeTab.MOVIES, HomeTab.SERIES)
             if (needsPortal && vm.client == null) {
                 NoPortalMessage(vm)
@@ -212,5 +245,5 @@ private fun Clock() {
         while (true) { now = Date(); kotlinx.coroutines.delay(15_000) }
     }
     val fmt = rememberTimeFormat()
-    Text(fmt.format(now), modifier = Modifier.padding(start = 10.dp), fontSize = 18.sp, color = Palette.muted, fontWeight = FontWeight.Medium)
+    Text(fmt.format(now), modifier = Modifier.padding(start = 14.dp), fontSize = 18.sp, color = Palette.muted, fontWeight = FontWeight.Medium)
 }

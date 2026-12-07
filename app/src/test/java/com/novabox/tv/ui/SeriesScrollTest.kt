@@ -65,7 +65,7 @@ class SeriesScrollTest {
         val vm = vm()
         rule.setContent { NovaTheme { ScreenBackground { if (vm.route == Route.Home) HomeScreen(vm, {}, {}) else androidx.tv.material3.Text("Details page") } } }
         rule.waitForIdle()
-        press(Key.DirectionDown)                     // tab bar → categories
+        press(Key.DirectionRight)                    // tab menu → categories
         repeat(24) { press(Key.DirectionDown) }      // from "Shows 1" down to "Shows 25"
         focused("Shows 25")
         assertEquals("25", vm.selectedCategory[kind])

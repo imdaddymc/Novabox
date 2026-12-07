@@ -84,8 +84,8 @@ class GuideOpensOnFocusTest {
         step()
         val root = rule.onRoot()
         org.junit.Assert.assertFalse(vm.guideOpen)
-        // 2.0.2: the Live TV tab is the guide; ▼ from the tab bar opens it full screen.
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step(); step()
+        // 2.0.2: the Live TV tab is the guide; ▶ from the tab menu opens it full screen.
+        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionRight) }; step(); step()
         org.junit.Assert.assertTrue("Moving into the tab opens the guide", vm.guideOpen)
         repeat(10) { rule.mainClock.advanceTimeBy(100) }
         save("15-guide-opened-from-tab")
@@ -107,7 +107,7 @@ class GuideOpensOnFocusTest {
         org.junit.Assert.assertTrue(rule.runOnUiThread { LiveHandoff.offer(vm.channels[2], player) })
         step()
         val root = rule.onRoot()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step(); step()
+        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionRight) }; step(); step()
         org.junit.Assert.assertTrue(vm.guideOpen)
         org.junit.Assert.assertEquals("Still playing in the guide", "2", LiveHandoff.watching?.first?.id)
         org.junit.Assert.assertTrue(LiveHandoff.accepting)

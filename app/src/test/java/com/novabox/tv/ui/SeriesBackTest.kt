@@ -49,8 +49,8 @@ class SeriesBackTest {
         val vm = vm()
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
         rule.waitForIdle()
-        // Down from the tab bar onto the categories, then into the shows.
-        rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        // Right from the tab menu onto the categories, then into the shows.
+        rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         rule.waitForIdle()
         rule.onNodeWithText("English TV Show | UK").assertIsFocused()
         rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }

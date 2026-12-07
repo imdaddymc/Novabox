@@ -77,7 +77,7 @@ class UxPackTest {
         vm.selectedCategory[VodKind.SERIES] = "__watchlist"
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
         rule.waitForIdle()
-        press(Key.DirectionDown)                     // tabs → Watchlist category
+        press(Key.DirectionRight)                    // tabs → Watchlist category
         press(Key.DirectionRight)                    // → first poster (Charlie, newest)
         press(Key.DirectionUp)                       // → the buttons above
         rule.onNodeWithText("Remove titles").let { press(Key.DirectionRight); press(Key.DirectionRight) }
@@ -98,7 +98,7 @@ class UxPackTest {
         names.indices.forEach { vm.list(VodKind.MOVIE, "$it").hasMore = false }
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
         rule.waitForIdle()
-        press(Key.DirectionDown)                     // → Action
+        press(Key.DirectionRight)                    // → Action
         focused("Action")
         press(Key.DirectionUp)                       // → Recently added
         press(Key.DirectionUp)                       // → Jump to letter (top of the list)

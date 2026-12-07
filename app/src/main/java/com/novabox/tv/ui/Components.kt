@@ -1,5 +1,9 @@
 package com.novabox.tv.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -223,6 +227,8 @@ fun PosterCard(
     /** How far through it the user is, drawn as a bar under the poster. */
     progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Remove mode (2.3): a ✕ on the poster, and OK removes it. */
+    removing: Boolean = false,
 ) {
     FocusSurface(onClick = onClick, modifier = modifier, focusedScale = 1.07f, onFocus = onFocus, onLongClick = onLongClick) { focused ->
         Column {
@@ -240,6 +246,12 @@ fun PosterCard(
                         if (onWatchlist) Box(Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) {
                             Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Palette.teal)
                         }
+                    }
+                }
+                if (removing) {
+                    Box(Modifier.fillMaxSize().background(Color(if (focused) 0x66000000 else 0x33000000)))
+                    Box(Modifier.align(Alignment.Center).size(56.dp).background(if (focused) Palette.heart else Color(0xCC000000), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Close, "Remove", Modifier.size(30.dp), tint = Color.White)
                     }
                 }
                 if (progress != null) {
@@ -350,5 +362,56 @@ fun SortPills(az: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Mod
                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
+    }
+}
+
+
+/** "Remove titles" / "Done" (2.3): the visible way to take titles off a list, besides holding OK. */
+@Composable
+fun RemoveModeButton(on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    FocusSurface(onClick = onToggle, selected = on, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (on) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (on) "Done" else "Remove titles", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+
+/** The letter a title files under: A–Z, or # for anything else. Ignores a leading "The". */
+fun letterOf(name: String): Char = sortKey(name).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'
+
+/** A grid of the letters [letters] (2.3, Jump to letter). OK on one picks it; Back closes. */
+@Composable
+fun LetterDialog(letters: List<Char>, onPick: (Char) -> Unit, onDismiss: () -> Unit) {
+    val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        // As the app's other dialogs: a moment for the dialog's window to take focus, then the first letter.
+        androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
+        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp).width(560.dp)) {
+            Text("Jump to letter", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            letters.chunked(7).forEachIndexed { r, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    row.forEachIndexed { c, l ->
+                        FocusSurface(
+                            onClick = { onPick(l) }, shape = RoundedCornerShape(50), focusedScale = 1.1f,
+                            modifier = Modifier.size(62.dp).then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier),
+                        ) { _ ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("$l", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The "Jump to letter" pill. */
+@Composable
+fun JumpButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FocusSurface(onClick = onClick, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
+        Text("Jump to letter", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 }

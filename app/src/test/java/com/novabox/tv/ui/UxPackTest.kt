@@ -1,0 +1,176 @@
+package com.novabox.tv.ui
+
+import android.graphics.Bitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.core.app.ApplicationProvider
+import com.novabox.tv.data.AppGraph
+import com.novabox.tv.data.Genre
+import com.novabox.tv.data.Profile
+import com.novabox.tv.data.Season
+import com.novabox.tv.data.VodItem
+import com.novabox.tv.data.VodKind
+import com.novabox.tv.data.WatchEntry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** 2.3: the seven UX additions, driven with the remote's keys. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@OptIn(ExperimentalTestApi::class)
+class UxPackTest {
+    @get:Rule val rule = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
+    private fun focused(t: String) {
+        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNodeWithText(t).assertIsFocused() }.isSuccess } }.isSuccess
+        if (!ok) throw AssertionError("wanted $t; focused " + runCatching { rule.onNode(isFocused()).fetchSemanticsNode().config.toString().substringAfter("Text : ").take(50) }.getOrElse { "none" })
+    }
+
+    private fun save(name: String) {
+        if (System.getenv("SHOTS") != "1") return
+        rule.mainClock.autoAdvance = false
+        repeat(10) { rule.mainClock.advanceTimeBy(100) }
+        val v = rule.activity.window.decorView
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { v.draw(android.graphics.Canvas(bmp)) }
+        File(System.getenv("SHOTS_DIR") ?: "build/screens").apply { mkdirs() }.let { d ->
+            File(d, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        rule.mainClock.autoAdvance = true
+    }
+
+    private fun show(id: String, name: String, kind: VodKind = VodKind.SERIES) =
+        VodItem(id, kind, name, "", "", "A story.", "2024", "7", "", "", "", "", emptyList(), "1")
+
+    private fun vm(tab: HomeTab): AppViewModel {
+        AppGraph.init(ApplicationProvider.getApplicationContext())
+        val p = Profile(name = "Living room", portalUrl = "http://portal.example/c/")
+        AppGraph.profiles.profiles.value.forEach { AppGraph.profiles.delete(it.id) }
+        AppGraph.profiles.upsert(p); AppGraph.profiles.activeId = p.id
+        AppGraph.watchlist.switchProfile(p.id); AppGraph.favorites.switchProfile(p.id); AppGraph.watch.switchProfile(p.id)
+        AppGraph.watchlist.items.value.forEach { AppGraph.watchlist.remove(it) }
+        AppGraph.watch.entries.value.keys.forEach { AppGraph.watch.remove(it) }
+        AppGraph.settings.watchlistSortAz = false
+        AppGraph.client = com.novabox.tv.data.StalkerClient(p)
+        return AppViewModel().apply { backStack.add(Route.Home); this.tab = tab }
+    }
+
+    @Test fun removeTitlesFromWatchlist() {
+        val vm = vm(HomeTab.SERIES)
+        listOf("Alpha", "Bravo", "Charlie").forEach { AppGraph.watchlist.toggle(show(it, it)) }
+        vm.categories[VodKind.SERIES] = listOf(Genre("1", "Drama"))
+        vm.selectedCategory[VodKind.SERIES] = "__watchlist"
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        press(Key.DirectionDown)                     // tabs → Watchlist category
+        press(Key.DirectionRight)                    // → first poster (Charlie, newest)
+        press(Key.DirectionUp)                       // → the buttons above
+        rule.onNodeWithText("Remove titles").let { press(Key.DirectionRight); press(Key.DirectionRight) }
+        focused("Remove titles")
+        press(Key.DirectionCenter)
+        focused("Done")
+        save("01-watchlist-remove-mode")
+        press(Key.DirectionDown)                     // a poster
+        press(Key.DirectionCenter)                   // removes it
+        assertEquals(2, AppGraph.watchlist.items.value.size)
+    }
+
+    @Test fun jumpToLetterInCategories() {
+        val vm = vm(HomeTab.MOVIES)
+        val names = listOf("Action", "Bollywood", "Comedy", "Documentary", "Drama", "Family", "Hindi Movies", "Horror", "Kids", "Netflix", "Punjabi", "Sci-Fi", "Thriller", "Western")
+        vm.categories[VodKind.MOVIE] = names.mapIndexed { i, n -> Genre("$i", n) }
+        vm.selectedCategory[VodKind.MOVIE] = "0"
+        names.indices.forEach { vm.list(VodKind.MOVIE, "$it").hasMore = false }
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        press(Key.DirectionDown)                     // → Action
+        focused("Action")
+        press(Key.DirectionUp)                       // → Recently added
+        press(Key.DirectionUp)                       // → Jump to letter (top of the list)
+        focused("Jump to letter")
+        press(Key.DirectionCenter)
+        rule.waitForIdle()
+        save("02-jump-to-letter")
+        rule.onNodeWithText("K").assertExists()
+        focused("A")
+        // Letters: A B C D F H K / N P S T W → down once, right twice = P.
+        // The dialog is its own window: send the keys to the focused letter there.
+        fun at(t: String, k: Key) { rule.onNodeWithText(t).performKeyInput { pressKey(k) }; rule.waitForIdle() }
+        at("A", Key.DirectionDown); focused("N")
+        at("N", Key.DirectionRight); focused("P")
+        at("P", Key.DirectionRight); focused("S")
+        at("S", Key.DirectionCenter)
+        focused("Sci-Fi")
+        assertEquals("11", vm.selectedCategory[VodKind.MOVIE])
+    }
+
+    @Test fun newEpisodesCategory() {
+        val vm = vm(HomeTab.SERIES)
+        val s = show("9", "Hells Kitchen")
+        val s25 = Season("9:25", "Season 25", "c", listOf(1, 2, 3))
+        AppGraph.episodes.update(AppGraph.profiles.activeId!!, s, listOf(s25))       // first look: records
+        val s25b = s25.copy(episodes = listOf(1, 2, 3, 4, 5))
+        AppGraph.episodes.update(AppGraph.profiles.activeId!!, s, listOf(s25b))      // 4 and 5 are new
+        vm.categories[VodKind.SERIES] = listOf(Genre("1", "Reality"))
+        vm.selectedCategory[VodKind.SERIES] = NEW_EPISODES
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        rule.onNodeWithText("New episodes").assertExists()
+        rule.onNodeWithText("2 new episodes").assertExists()
+        save("03-new-episodes")
+        // Watching one leaves one.
+        rule.runOnIdle { AppGraph.watch.mark(listOf(episodeMark(s, s25b, 4, true)), true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 new episode").assertExists()
+    }
+
+    @Test fun seasonCountsAndShowTracks() {
+        val vm = vm(HomeTab.SERIES)
+        val s = show("5", "Kitchen Nights")
+        val s1 = Season("5:1", "Season 1", "c", (1..16).toList())
+        val s2 = Season("5:2", "Season 2", "c", (1..4).toList())
+        vm.seasons = listOf(s1, s2)
+        AppGraph.watch.mark((1..8).map { episodeMark(s, s1, it, false) }, true)
+        AppGraph.watch.mark((1..4).map { episodeMark(s, s2, it, false) }, true)
+        rule.setContent { NovaTheme { ScreenBackground { DetailsScreen(vm, s) {} } } }
+        rule.waitForIdle()
+        rule.onNodeWithText("  8/16", substring = false, useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("  ✓", useUnmergedTree = true).assertExists()
+        save("04-season-counts")
+        // Per-show languages.
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.novabox.tv.player.ShowTracks.save(ctx, "5", androidx.media3.common.C.TRACK_TYPE_AUDIO, "hi")
+        com.novabox.tv.player.ShowTracks.save(ctx, "5", androidx.media3.common.C.TRACK_TYPE_TEXT, "en")
+        assertEquals("hi" to "en", com.novabox.tv.player.ShowTracks.get(ctx, "5"))
+        assertEquals(null to null, com.novabox.tv.player.ShowTracks.get(ctx, "6"))
+    }
+
+    @Test fun startTabAndVoiceButton() {
+        val vm0 = vm(HomeTab.LIVE)
+        AppGraph.settings.startTab = "SERIES"
+        val vm = AppViewModel()
+        vm.start()
+        assertEquals(HomeTab.SERIES, vm.tab)
+        AppGraph.settings.startTab = "LIVE"
+        vm0.tab = HomeTab.SEARCH
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm0, {}, {}) } } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Voice").assertExists()
+        save("05-voice-search")
+    }
+}

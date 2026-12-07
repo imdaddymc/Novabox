@@ -181,6 +181,10 @@ class SettingsStore(context: Context) {
     var hdrOutput: Boolean
         get() = prefs.getBoolean("hdrOutput", true)
         set(v) { prefs.edit().putBoolean("hdrOutput", v).apply() }
+    /** The tab Lodestar opens on (a HomeTab name, 2.3). */
+    var startTab: String
+        get() = prefs.getString("startTab", "LIVE") ?: "LIVE"
+        set(v) { prefs.edit().putString("startTab", v).apply() }
     /** Favourites shown A–Z (true) or most recently added first (false). */
     var favSortAz: Boolean
         get() = prefs.getBoolean("favSortAz", false)

@@ -1,6 +1,6 @@
 {
-  "versionCode": 44,
-  "versionName": "2.2.1",
-  "notes": "Lodestar 2.2.1: fixes from a debugging pass. The fit-to-screen offer no longer keeps coming back (and taking over OK) on channels that change quality; smoother TV guide scrolling; Continue watching remembers your place; multi-view's channel picker shows your latest favourites; channel logos no longer crash Android 6 boxes.",
+  "versionCode": 45,
+  "versionName": "2.3.0",
+  "notes": "Lodestar 2.3: Remove titles button on Watchlist and Continue watching; watched counts on season buttons; voice search; Jump to letter in long category lists and the Watchlist; Settings \u2192 Open on to pick the start tab; audio and subtitle choices remembered per show; Series \u2192 New episodes for shows you follow.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

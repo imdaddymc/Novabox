@@ -35,7 +35,7 @@ object SyncFormat {
     const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     val PROFILE_FIELDS = listOf("name", "portalUrl", "mac", "stbModel", "serial", "deviceId", "deviceId2", "signature", "login", "password", "timezone", "language", "userAgent", "firmware", "imageVersion", "hwVersion", "resolution")
     /** Settings that follow the user to another TV. */
-    val SETTINGS = listOf("buffer", "freeTvCountry", "autoUpdate", "devTools", "audioLang", "subtitleLang", "bestQuality", "matchFrameRate", "hdrOutput", "livePreview", "skipIntros", "sharpen", "sharpenLevel", "bestVariant", "favSortAz", "watchlistSortAz")
+    val SETTINGS = listOf("buffer", "freeTvCountry", "autoUpdate", "devTools", "audioLang", "subtitleLang", "bestQuality", "matchFrameRate", "hdrOutput", "livePreview", "skipIntros", "sharpen", "sharpenLevel", "bestVariant", "favSortAz", "watchlistSortAz", "startTab")
     const val DEBRID = "debrid"
 
     /** "k7qm 2xra" → "K7QM2XRA", or null. */

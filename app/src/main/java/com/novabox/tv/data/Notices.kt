@@ -42,9 +42,52 @@ class EpisodeTracker(context: Context) {
         if (known == null) return null
         val added = current.filterNot { it in known }
         if (added.isEmpty()) return null
+        addFresh(profileId, show, added)
         val (sid, ep) = added.first().let { it.substringBeforeLast(':') to it.substringAfterLast(':').toInt() }
         val season = seasons.firstOrNull { it.id == sid } ?: return null
         return Notice.NewEpisodes(show, season, ep, added.size)
+    }
+
+    /** A followed show with episodes that appeared since you last looked (2.3, Series → New episodes). */
+    data class FreshShow(val show: VodItem, val episodes: List<String>, val at: Long)
+
+    private val _fresh = MutableStateFlow<List<FreshShow>>(emptyList())
+    /** The active profile's shows with new episodes, newest first (see [load]). */
+    val fresh: StateFlow<List<FreshShow>> = _fresh
+    private var loadedFor: String? = null
+
+    private fun read(profileId: String): List<FreshShow> = runCatching {
+        val a = JSONArray(prefs.getString("n_$profileId", "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val eps = o.getJSONArray("eps").let { e -> (0 until e.length()).map { e.getString(it) } }
+            FreshShow(VodItem.fromJson(o.getJSONObject("show")), eps, o.optLong("at"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun write(profileId: String, list: List<FreshShow>) {
+        val a = JSONArray(list.map { f -> org.json.JSONObject().put("show", f.show.toJson()).put("eps", JSONArray(f.episodes)).put("at", f.at) })
+        prefs.edit().putString("n_$profileId", a.toString()).apply()
+        if (loadedFor == profileId) _fresh.value = list
+    }
+
+    /** Shows the profile's list; drops entries older than 30 days. */
+    fun load(profileId: String) {
+        loadedFor = profileId
+        val month = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        _fresh.value = read(profileId).filter { it.at >= month }
+    }
+
+    private fun addFresh(profileId: String, show: VodItem, added: List<String>) {
+        val old = read(profileId)
+        val prev = old.firstOrNull { it.show.id == show.id && it.show.kind == show.kind }
+        val merged = FreshShow(show, ((prev?.episodes ?: emptyList()) + added).distinct(), System.currentTimeMillis())
+        write(profileId, listOf(merged) + old.filterNot { it === prev })
+    }
+
+    /** Takes [show] off New episodes. */
+    fun dismissFresh(profileId: String, show: VodItem) {
+        write(profileId, read(profileId).filterNot { it.show.id == show.id && it.show.kind == show.kind })
     }
 
     companion object {

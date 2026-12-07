@@ -85,15 +85,31 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val watchlist = remember(saved, kind, watchAz) { saved.filter { it.kind == kind }.let { l -> if (watchAz) l.sortedBy { sortKey(it.name) } else l } }
     val entry = rememberContentEntry { vm.selectedCategory[kind] }
     val cf = remember(kind) { vm.categoryFocus.getOrPut(kind) { CategoryFocus() } }
+    // Series → New episodes (2.3): followed shows with episodes that appeared, until they're watched.
+    LaunchedEffect(kind) { AppGraph.profiles.activeId?.let { AppGraph.episodes.load(it) } }
+    val freshAll by AppGraph.episodes.fresh.collectAsState()
+    val fresh = remember(freshAll, watch, kind) { if (kind != VodKind.SERIES) emptyList() else newEpisodeShows(freshAll, watch) }
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
-    val addedAt = (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
+    val showNew = kind == VodKind.SERIES && (fresh.isNotEmpty() || cat == NEW_EPISODES)
+    // Jump to letter (2.3): a row at the top of long category lists, reached with ▲ from the first category.
+    val showJump = cats.size > 12
+    val j = if (showJump) 1 else 0
+    var jumping by remember { mutableStateOf(false) }
+    val jumpScope = androidx.compose.runtime.rememberCoroutineScope()
+    if (jumping) LetterDialog(cats.map { letterOf(it.title) }.distinct().sorted(), onPick = { l ->
+        jumping = false
+        cats.firstOrNull { letterOf(it.title) == l }?.let { g -> vm.selectedCategory[kind] = g.id; jumpScope.launch { kotlinx.coroutines.delay(50); cf.focusSelected() } }
+    }, onDismiss = { jumping = false })
+    val newAt = j + (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
+    val addedAt = newAt + (if (showNew) 1 else 0)
     val pre = addedAt + 1
     // Where the selected category sits in the list, known even while it's scrolled off screen, so
     // Back and ◀ can always scroll back to it (2.1: they could land on another category and switch to it).
     cf.selectedIndex = when (cat) {
-        CONTINUE -> 0
-        WATCHLIST -> if (showContinue) 1 else 0
+        CONTINUE -> j
+        WATCHLIST -> j + if (showContinue) 1 else 0
+        NEW_EPISODES -> newAt
         AppViewModel.ADDED -> addedAt
         null -> -1
         else -> cats.indexOfFirst { it.id == cat }.let { if (it >= 0) pre + it else -1 }
@@ -113,11 +129,12 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
             // one sits beside the poster (that changed the category and made the screen jump).
             LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+                if (showJump) item(key = "__jump") { JumpButton({ jumping = true }, Modifier.fillMaxWidth()) }
                 if (showContinue) item(key = CONTINUE) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
                         onFocus = { vm.selectedCategory[kind] = CONTINUE },
-                        selected = cat == CONTINUE, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == CONTINUE),
+                        selected = cat == CONTINUE, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j, cat == CONTINUE),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue watching", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -129,11 +146,25 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = WATCHLIST; entry.enter(WATCHLIST) },
                         onFocus = { vm.selectedCategory[kind] = WATCHLIST },
-                        selected = cat == WATCHLIST, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, if (showContinue) 1 else 0, cat == WATCHLIST),
+                        selected = cat == WATCHLIST, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j + if (showContinue) 1 else 0, cat == WATCHLIST),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.teal)
+                        }
+                    }
+                }
+                if (showNew) item(key = NEW_EPISODES) {
+                    FocusSurface(
+                        onClick = { vm.selectedCategory[kind] = NEW_EPISODES; entry.enter(NEW_EPISODES) },
+                        onFocus = { vm.selectedCategory[kind] = NEW_EPISODES },
+                        selected = cat == NEW_EPISODES, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, newAt, cat == NEW_EPISODES),
+                    ) { f ->
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("New episodes", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            if (fresh.isNotEmpty()) Box(Modifier.background(if (f) Palette.bg else Palette.heart, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("${fresh.sumOf { it.second }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
                         }
                     }
                 }
@@ -159,7 +190,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
-            if (cat == CONTINUE) ContinueGrid(resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
+            if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
+            else if (cat == NEW_EPISODES) NewEpisodesGrid(vm, fresh)
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz) { watchAz = it; AppGraph.settings.watchlistSortAz = it }
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
@@ -308,6 +340,56 @@ internal fun Modifier.contentEntry(e: ContentEntry): Modifier =
     this.focusRequester(e.requester).onFocusChanged { e.hasFocus = it.hasFocus }.focusGroup()
 
 private const val CONTINUE = "__continue"
+internal const val NEW_EPISODES = "__new_episodes"
+
+/** Shows from [fresh] with how many of their new episodes are still unwatched; fully watched ones drop off. */
+internal fun newEpisodeShows(fresh: List<com.novabox.tv.data.EpisodeTracker.FreshShow>, watch: Map<String, WatchEntry>): List<Pair<VodItem, Int>> =
+    fresh.map { f -> f.show to f.episodes.count { e -> watch["e:${f.show.id}:$e"]?.watched != true } }.filter { it.second > 0 }
+
+private val newEpisodesPlace = WatchlistPlace()
+private val continuePlaces = mutableMapOf<VodKind, WatchlistPlace>()
+
+@Composable
+private fun NewEpisodesGrid(vm: AppViewModel, shows: List<Pair<VodItem, Int>>) {
+    val place = newEpisodesPlace
+    val spot = remember { GridSpot() }
+    LaunchedEffect(Unit) {
+        if (vm.restoreFocus) { vm.restoreFocus = false; spot.focus(place.grid, place.lastOpened.coerceIn(0, (shows.size - 1).coerceAtLeast(0))) }
+    }
+    if (shows.isEmpty()) { CenterMessage("No new episodes. Shows on your watchlist or favourites appear here when new episodes arrive."); return }
+    val grid = place.grid
+    var at by place::lastOpened
+    var removing by remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RemoveModeButton(removing, { removing = !removing })
+            Spacer(Modifier.width(16.dp))
+            Text(if (removing) "OK on a show takes it off this list." else "A show leaves this list once you've watched its new episodes.", fontSize = 13.sp, color = Palette.muted)
+        }
+        LazyVerticalGrid(
+            modifier = Modifier.gridSpot(spot, grid) { at.coerceIn(0, shows.lastIndex) },
+            state = grid,
+            columns = GridCells.Fixed(5),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(8.dp),
+        ) {
+            itemsIndexed(shows, key = { _, p -> p.first.id }) { index, (show, n) ->
+                PosterCard(
+                    title = show.name, poster = show.poster,
+                    subtitle = if (n == 1) "1 new episode" else "$n new episodes",
+                    onClick = {
+                        if (removing) AppGraph.profiles.activeId?.let { AppGraph.episodes.dismissFresh(it, show) }
+                        else vm.openDetails(show)
+                    },
+                    removing = removing,
+                    onFocus = { at = index },
+                    modifier = Modifier.spotItem(spot, index == at.coerceIn(0, shows.lastIndex)),
+                )
+            }
+        }
+    }
+}
 private const val WATCHLIST = "__watchlist"
 
 /** False when Back from a details page lands on an empty watchlist, so the tab bar takes focus instead. */
@@ -340,11 +422,26 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
         return
     }
     val watch by AppGraph.watch.entries.collectAsState()
+    var removing by remember(kind) { mutableStateOf(false) }
+    // Jump to letter: switches to A–Z, then goes to the first title under that letter.
+    var jumping by remember { mutableStateOf(false) }
+    var jumpTo by remember { mutableStateOf<Char?>(null) }
+    if (jumping) LetterDialog(items.map { letterOf(it.name) }.distinct().sorted(), onPick = { l -> jumping = false; if (!az) onSort(true); jumpTo = l }, onDismiss = { jumping = false })
+    LaunchedEffect(jumpTo, items) {
+        val l = jumpTo ?: return@LaunchedEffect
+        if (!az) return@LaunchedEffect
+        jumpTo = null
+        val i = items.indexOfFirst { letterOf(it.name) == l }
+        if (i >= 0) { place.lastOpened = i; spot.focus(place.grid, i) }
+    }
     Column {
         Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SortPills(az, onSort)
-            Spacer(Modifier.width(20.dp))
-            Text("Hold OK on a title to take it off your watchlist.", fontSize = 13.sp, color = Palette.muted)
+            Spacer(Modifier.width(12.dp))
+            RemoveModeButton(removing, { removing = !removing })
+            if (items.size > 10) { Spacer(Modifier.width(12.dp)); JumpButton({ jumping = true }) }
+            Spacer(Modifier.width(16.dp))
+            Text(if (removing) "OK on a title takes it off your watchlist." else "", fontSize = 13.sp, color = Palette.muted)
         }
         LazyVerticalGrid(
             modifier = Modifier.gridSpot(spot, place.grid) { place.lastOpened.coerceAtMost(items.lastIndex) },
@@ -364,7 +461,12 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
                         film?.inProgress == true -> timeLeft(film)
                         else -> listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
                     },
-                    onClick = { place.lastOpened = index; vm.openDetails(item) },
+                    onClick = {
+                        place.lastOpened = index
+                        if (removing) { refocus = true; AppGraph.watchlist.remove(item); vm.showToast("Removed from your watchlist") }
+                        else vm.openDetails(item)
+                    },
+                    removing = removing,
                     onFocus = { place.lastOpened = index },
                     favorite = favs.any { it.id == item.id && it.kind == item.kind },
                     progress = film?.takeIf { it.inProgress }?.fraction,
@@ -467,21 +569,28 @@ internal fun timeLeft(e: WatchEntry): String {
 }
 
 @Composable
-private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit, onRemove: (WatchEntry) -> Unit) {
+private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit, onRemove: (WatchEntry) -> Unit) {
     var removedAt by remember { mutableIntStateOf(-1) }
     val refocus = remember { FocusRequester() }
     LaunchedEffect(entries.size) {
         if (removedAt >= 0 && entries.isNotEmpty()) { kotlinx.coroutines.delay(60); runCatching { refocus.requestFocus() } }
     }
     if (entries.isEmpty()) { CenterMessage("Nothing to continue. Films and episodes you stop part-way show up here."); return }
-    // Like the other grids: coming back in lands on the title you were on, else the first (2.2.1).
-    val grid = remember { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    // Like the other grids: coming back in (or back from a details page) lands on the title you were on.
+    val place = continuePlaces.getOrPut(kind) { WatchlistPlace() }
+    val grid = place.grid
     val spot = remember { GridSpot() }
-    var at by remember { mutableIntStateOf(0) }
+    var at by place::lastOpened
+    LaunchedEffect(kind) { if (vm.restoreFocus) { vm.restoreFocus = false; spot.focus(grid, at.coerceIn(0, entries.lastIndex)) } }
     Column {
-    Text("Hold OK on a title to remove it from this list.", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
+    var removing by remember { mutableStateOf(false) }
+    Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RemoveModeButton(removing, { removing = !removing })
+        Spacer(Modifier.width(16.dp))
+        Text(if (removing) "OK on a title takes it off this list." else "", fontSize = 13.sp, color = Palette.muted)
+    }
     LazyVerticalGrid(
-        modifier = Modifier.gridSpot(spot, grid) { at.coerceAtMost(entries.lastIndex) },
+        modifier = Modifier.gridSpot(spot, grid) { at.coerceIn(0, entries.lastIndex) },
         state = grid,
         columns = GridCells.Fixed(5),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -494,12 +603,13 @@ private fun ContinueGrid(entries: List<WatchEntry>, onOpen: (WatchEntry) -> Unit
                 poster = e.poster,
                 subtitle = if (e.episode != null) "${e.subtitle.replace(" · Episode ", " · E")} · ${timeLeft(e)}" else timeLeft(e),
                 // Episodes saved by Lodestar Web carry no play command: open the show's page instead.
-                onClick = { onOpen(e) },
+                onClick = { if (removing) { removedAt = index; onRemove(e) } else onOpen(e) },
+                removing = removing,
                 progress = e.fraction,
                 onLongClick = { removedAt = index; onRemove(e) },
                 onFocus = { at = index },
                 modifier = (if (removedAt >= 0 && index == removedAt.coerceAtMost(entries.lastIndex)) Modifier.focusRequester(refocus) else Modifier)
-                    .spotItem(spot, index == at.coerceAtMost(entries.lastIndex)),
+                    .spotItem(spot, index == at.coerceIn(0, entries.lastIndex)),
             )
         }
     }
@@ -665,8 +775,16 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             SectionTitle("SEASONS")
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                                 itemsIndexed(vm.seasons) { i, s ->
-                                    FocusSurface(onClick = { seasonIdx = i }, onFocus = { seasonIdx = i }, selected = i == seasonIdx, shape = RoundedCornerShape(50)) { _ ->
-                                        Text(s.name, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 15.sp)
+                                    // How much of the season is watched (2.3): "8/16", or ✓ when all of it is.
+                                    val seen = s.episodes.count { ep -> watch[WatchEntry.episodeKey(item, s, ep)]?.watched == true }
+                                    FocusSurface(onClick = { seasonIdx = i }, onFocus = { seasonIdx = i }, selected = i == seasonIdx, shape = RoundedCornerShape(50)) { f ->
+                                        Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(s.name, fontSize = 15.sp)
+                                            if (seen > 0 && s.episodes.isNotEmpty()) Text(
+                                                if (seen >= s.episodes.size) "  ✓" else "  $seen/${s.episodes.size}",
+                                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (f) Palette.onFocusMuted else Palette.teal,
+                                            )
+                                        }
                                     }
                                 }
                             }

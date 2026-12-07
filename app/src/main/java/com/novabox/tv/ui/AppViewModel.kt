@@ -38,6 +38,9 @@ sealed interface Route {
 
 enum class HomeTab(val label: String) { LIVE("TV Guide"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), FREE_TV("Free TV"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
 
+/** Tabs Lodestar can open on (Settings → Open on). */
+val START_TABS = listOf(HomeTab.LIVE, HomeTab.MOVIES, HomeTab.SERIES, HomeTab.FAVORITES, HomeTab.FREE_TV, HomeTab.SEARCH)
+
 /** Paged list of movies or series for one category. */
 class VodList {
     val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
@@ -96,6 +99,8 @@ class AppViewModel : ViewModel() {
         AppGraph.sync.onProfilesChanged = { if (activeProfile == null) AppGraph.profiles.active?.let { connect(it) } }
         if (!syncStarted) { syncStarted = true; AppGraph.sync.startPeriodic() }
         if (backStack.isNotEmpty()) return
+        // Settings → Open on (2.3).
+        tab = HomeTab.entries.firstOrNull { it.name == AppGraph.settings.startTab && it in START_TABS } ?: HomeTab.LIVE
         val p = AppGraph.profiles.active
         when {
             p != null -> connect(p)

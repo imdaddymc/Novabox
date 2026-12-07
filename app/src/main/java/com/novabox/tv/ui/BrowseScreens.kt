@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -238,15 +239,19 @@ fun SearchScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         vm, onPlay, vm.searchChannels, vm.searchMovies, vm.searchSeries,
         header = {
             Column {
-                FocusSurface(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(0.6f).focusRequester(searchBox), focusedScale = 1.02f) { f ->
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Search, null)
-                        Spacer(Modifier.width(14.dp))
-                        Text(
-                            vm.searchQuery.ifBlank { "Press OK to type a search" }, fontSize = 18.sp,
-                            color = if (vm.searchQuery.isBlank() && !f) Palette.muted else Color.Unspecified,
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FocusSurface(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(0.6f).focusRequester(searchBox), focusedScale = 1.02f) { f ->
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Search, null)
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                vm.searchQuery.ifBlank { "Press OK to type a search" }, fontSize = 18.sp,
+                                color = if (vm.searchQuery.isBlank() && !f) Palette.muted else Color.Unspecified,
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(14.dp))
+                    VoiceSearchButton(vm)
                 }
                 Spacer(Modifier.padding(6.dp))
                 when {
@@ -298,3 +303,24 @@ fun TextInputDialog(
     }
 }
 
+
+
+/**
+ * Speak a search (2.3): ▶ from the search box, then OK. Uses the TV's own speech recogniser (the
+ * Google one on Google TV), so Lodestar never hears the microphone itself.
+ */
+@Composable
+private fun VoiceSearchButton(vm: AppViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val heard = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!heard.isNullOrBlank()) vm.search(heard)
+    }
+    NovaButton("Voice", {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a channel, film or show")
+        if (i.resolveActivity(ctx.packageManager) != null) runCatching { launcher.launch(i) }.onFailure { vm.showToast("Voice search isn't available on this TV") }
+        else vm.showToast("Voice search isn't available on this TV")
+    }, icon = Icons.Filled.Mic)
+}

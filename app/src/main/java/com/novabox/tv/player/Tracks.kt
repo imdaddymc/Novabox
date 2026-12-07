@@ -75,3 +75,19 @@ fun preferredTracks(base: TrackSelectionParameters, audioLang: String?, subtitle
     }
     return b.build()
 }
+
+
+/**
+ * Audio and subtitle choices remembered per show or film (2.3): a show watched in Hindi with English
+ * subtitles opens that way next time, whatever the other shows use.
+ */
+object ShowTracks {
+    private fun prefs(ctx: android.content.Context) = ctx.getSharedPreferences("show_tracks", android.content.Context.MODE_PRIVATE)
+    fun save(ctx: android.content.Context, itemId: String, type: Int, lang: String) {
+        val k = if (type == C.TRACK_TYPE_AUDIO) "a:$itemId" else "s:$itemId"
+        prefs(ctx).edit().putString(k, lang).apply()
+    }
+    /** Audio language and subtitle choice for [itemId], each null when nothing was picked for it. */
+    fun get(ctx: android.content.Context, itemId: String): Pair<String?, String?> =
+        prefs(ctx).getString("a:$itemId", null) to prefs(ctx).getString("s:$itemId", null)
+}

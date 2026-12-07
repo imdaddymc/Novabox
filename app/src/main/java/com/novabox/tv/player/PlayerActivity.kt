@@ -573,6 +573,11 @@ class PlayerActivity : ComponentActivity() {
         var fixStep by remember { mutableIntStateOf(0) }
         LaunchedEffect(req) {
             try {
+                // The languages picked last time for this show or film (2.3), else the general ones.
+                req.item?.id?.let { id ->
+                    val (a, t) = ShowTracks.get(this@PlayerActivity, id)
+                    if (a != null || t != null) player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters, a, t)
+                }
                 val saved = req.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }
                 val startAt = req.startAtMs ?: saved?.takeIf { it.inProgress }?.positionMs ?: 0L
                 if (req.direct) play(req.cmd)
@@ -870,6 +875,9 @@ class PlayerActivity : ComponentActivity() {
                             applyTrack(player, type, o)
                             if (type == C.TRACK_TYPE_AUDIO) o.lang?.let { AppGraph.settings.audioLang = it }
                             else if (o.lang != null) AppGraph.settings.subtitleLang = o.lang
+                            // …and for this show or film in particular.
+                            val showId = vodReq?.item?.id
+                            if (showId != null && o.lang != null) ShowTracks.save(this@PlayerActivity, showId, type, o.lang)
                             // Also for the next channel or episode in this player, not only the next time it opens.
                             player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters,
                                 if (type == C.TRACK_TYPE_AUDIO) o.lang else null, if (type == C.TRACK_TYPE_TEXT) o.lang else null)

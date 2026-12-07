@@ -225,6 +225,13 @@ private fun PictureSection() {
     var variant by remember { mutableStateOf(st.bestVariant) }
     var skip by remember { mutableStateOf(st.skipIntros) }
     var preview by remember { mutableStateOf(st.livePreview) }
+    var start by remember { mutableStateOf(START_TABS.firstOrNull { it.name == st.startTab } ?: HomeTab.LIVE) }
+    SectionTitle("STARTING UP")
+    NovaButton("Open on: ${start.label}", {
+        start = START_TABS[(START_TABS.indexOf(start) + 1) % START_TABS.size]; st.startTab = start.name
+    }, icon = Icons.Filled.Check)
+    Text("The tab Lodestar shows when it starts. Press OK to go through them. If you were watching something when Lodestar closed, it still reopens that first.",
+        fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
     SectionTitle("PICTURE AND PLAYBACK")
     @Composable fun toggle(label: String, on: Boolean, note: String, flip: () -> Unit) {
         NovaButton("$label: ${if (on) "On" else "Off"}", flip, icon = if (on) Icons.Filled.Check else Icons.Filled.Close)

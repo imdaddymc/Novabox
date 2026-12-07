@@ -2,6 +2,12 @@ package com.novabox.tv.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -122,6 +128,29 @@ class LookShotsTest {
         val vm = vm()
         vm.guideOpen = true; vm.guideQuery = "sport"
         home(vm, "13-tv-guide-search")
+    }
+
+    @Test fun d3_fitToScreen() {
+        if (!on) return
+        rule.setContent { NovaTheme {
+            Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                // A 4:3 picture in the middle of a 16:9 screen.
+                Box(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.Center).fillMaxHeight().aspectRatio(4f / 3f)
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF3A6EA5), androidx.compose.ui.graphics.Color(0xFF1B2A44)))))
+                com.novabox.tv.player.FitOffer(false, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 48.dp))
+            }
+        } }
+        save("16-fit-offer")
+    }
+
+    @Test fun d4_fitConfirm() {
+        if (!on) return
+        rule.setContent { NovaTheme {
+            Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF3A6EA5), androidx.compose.ui.graphics.Color(0xFF1B2A44))))) {
+                com.novabox.tv.player.FitConfirm({}, {}, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.Center))
+            }
+        } }
+        save("17-fit-keep-or-undo")
     }
 
     @Test fun e_movies() { if (!on) return; val vm = vm(); vm.tab = HomeTab.MOVIES; movies(vm, VodKind.MOVIE); home(vm, "05-movies") }

@@ -126,7 +126,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
             )
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f)) { Row(
-                Modifier.onFocusChanged { tabsFocused = it.hasFocus }
+                Modifier.onFocusChanged { tabsFocused = it.hasFocus; vm.tabsHaveFocus = it.hasFocus }
                     // Tabs change only when the user moves along the bar. If focus lands on a tab
                     // for another reason (the focused button vanished), it is sent back to the
                     // current tab instead of silently switching pages.
@@ -177,7 +177,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
             if (needsPortal && vm.client == null) {
                 NoPortalMessage(vm)
             } else when (vm.tab) {
-                HomeTab.LIVE -> LiveScreen(vm, onPlay)
+                HomeTab.LIVE -> LiveGuideTab(vm, onPlay)
                 HomeTab.FREE_TV -> FreeTvScreen(vm, onPlay)
                 HomeTab.MOVIES -> VodScreen(vm, VodKind.MOVIE, onPlay)
                 HomeTab.SERIES -> VodScreen(vm, VodKind.SERIES, onPlay)

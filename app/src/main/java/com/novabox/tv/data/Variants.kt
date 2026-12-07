@@ -56,10 +56,19 @@ object Variants {
      * itself ahead of others of the same rank. [maxRank] leaves out better copies than the TV can show
      * (the profile's resolution limit, or no 4K decoder). Always holds [c].
      */
+    /** Channels grouped by base name, built once per channel list (it used to be rebuilt on every zap). */
+    @Volatile private var index: Pair<List<Channel>, Map<String, List<Channel>>>? = null
+
+    private fun groups(all: List<Channel>): Map<String, List<Channel>> =
+        index?.takeIf { it.first === all }?.second ?: all.groupBy { baseName(it.name) }.also { index = all to it }
+
+    /** Builds the index ahead of the first zap (call off the main thread). */
+    fun warm(all: List<Channel>) { groups(all) }
+
     fun forChannel(c: Channel, all: List<Channel>, maxRank: Int = Int.MAX_VALUE): List<Channel> {
         val base = baseName(c.name)
         if (base.isEmpty()) return listOf(c)
-        val same = all.filter { it.id != c.id && baseName(it.name) == base && rank(it.name) <= maxRank }
+        val same = groups(all)[base].orEmpty().filter { it.id != c.id && rank(it.name) <= maxRank }
             .distinctBy { it.id }
         if (same.isEmpty()) return listOf(c)
         return (listOf(c) + same).sortedWith(compareByDescending<Channel> { rank(it.name) }.thenBy { if (it.id == c.id) 0 else 1 })

@@ -364,7 +364,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Video(useController: Boolean, modifier: Modifier = Modifier, texture: Boolean = false, liftSubtitles: Boolean = false) {
+    private fun Video(useController: Boolean, modifier: Modifier = Modifier, texture: Boolean = false, liftSubtitles: Boolean = false, fill: Boolean = false) {
         AndroidView(
             factory = { ctx ->
                 (if (texture) android.view.LayoutInflater.from(ctx).inflate(com.novabox.tv.R.layout.player_texture, null) as PlayerView else PlayerView(ctx)).apply {
@@ -384,7 +384,10 @@ class PlayerActivity : ComponentActivity() {
                 }
             },
             // While the controls or the info bar are up, subtitles move above them instead of hiding behind.
-            update = { it.subtitleView?.setBottomPaddingFraction(if (liftSubtitles) 0.36f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION) },
+            update = {
+                it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                it.subtitleView?.setBottomPaddingFraction(if (liftSubtitles) 0.36f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+            },
             modifier = modifier.fillMaxSize(),
         )
     }
@@ -970,6 +973,29 @@ class PlayerActivity : ComponentActivity() {
         var copies by remember { mutableStateOf<List<Channel>>(emptyList()) }
         var copyIndex by remember { mutableIntStateOf(0) }
         val feed = copies.getOrNull(copyIndex) ?: channel
+        // Fit to screen (2.0.2): offered for a few seconds when the picture isn't the TV's shape.
+        var fit by remember(channel?.id) { mutableStateOf(channel != null && FitScreen.isOn(this@PlayerActivity, channel.id)) }
+        var fitOfferUntil by remember { mutableLongStateOf(0L) }
+        var fitAsk by remember { mutableStateOf(false) }
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        DisposableEffect(channel?.id) {
+            val l = object : Player.Listener {
+                override fun onVideoSizeChanged(v: VideoSize) {
+                    val c = channel ?: return
+                    if (FitScreen.isOn(this@PlayerActivity, c.id) ||
+                        FitScreen.mismatch(v.width, v.height, v.pixelWidthHeightRatio, screen.screenWidthDp.toFloat(), screen.screenHeightDp.toFloat())) {
+                        fitOfferUntil = System.currentTimeMillis() + 8000
+                    }
+                }
+            }
+            player.addListener(l)
+            onDispose { player.removeListener(l); fitOfferUntil = 0L }
+        }
+        LaunchedEffect(fitOfferUntil) {
+            val wait = fitOfferUntil - System.currentTimeMillis()
+            if (wait > 0) { delay(wait); fitOfferUntil = 0L }
+        }
+        val fitOffered = fitOfferUntil > 0L
 
         LaunchedEffect(index) {
             val c = channel ?: return@LaunchedEffect
@@ -991,16 +1017,29 @@ class PlayerActivity : ComponentActivity() {
             val before = AppGraph.recent.channels.value.firstOrNull()
             if (before != null && before.id != c.id) lastChannel = before
             AppGraph.recent.add(c)
-            val best = if (AppGraph.settings.bestVariant)
+            // Off the main thread: with thousands of channels this used to hold up each zap.
+            val best = if (AppGraph.settings.bestVariant) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 com.novabox.tv.data.Variants.forChannel(c, AppGraph.channels, variantMaxRank(AppGraph.client?.profile?.resolution))
-            else listOf(c)
+            } else listOf(c)
             copies = best; copyIndex = 0
             badgeNote = best.first().takeIf { it.id != c.id }?.name.orEmpty()
             try {
                 val client = AppGraph.client ?: error("Not connected")
                 // The preview left playing is kept only when it's already the copy we want.
                 if (adoptedChannelId == c.id && best.first().id == c.id) adoptedChannelId = null
-                else { adoptedChannelId = null; play(client.liveLink(best.first())) }
+                else {
+                    adoptedChannelId = null; play(client.liveLink(best.first(), fast = true))
+                    // Best version shouldn't cost zapping speed: a better copy that hasn't started
+                    // within 4 s gives way to the channel picked (it used to wait for an error).
+                    if (best.first().id != c.id) scope.launch {
+                        delay(4000)
+                        if (channel?.id == c.id && copyIndex == 0 && !player.isPlaying) {
+                            copyIndex = best.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
+                            badgeNote = ""
+                            runCatching { play(client.liveLink(c, fast = true)) }
+                        }
+                    }
+                }
                 status = null
                 epg = runCatching { client.shortEpg(c.id, 3) }.getOrDefault(emptyList())
             } catch (e: Exception) {
@@ -1089,7 +1128,12 @@ class PlayerActivity : ComponentActivity() {
                     if (e.type == KeyEventType.KeyUp && okDown && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                         okDown = false; showMenu = true; return@onKeyEvent true
                     }
-                    if (e.type != KeyEventType.KeyDown || showMenu || showList || panel != null || reminderShowing()) return@onKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || showMenu || showList || panel != null || fitAsk || reminderShowing()) return@onKeyEvent false
+                    // While "fit to screen" is offered, OK changes the shape (then asks whether to keep it).
+                    if (fitOffered && channel != null && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
+                        fit = !fit; fitOfferUntil = 0L; fitAsk = true
+                        return@onKeyEvent true
+                    }
                     when (e.key) {
                         Key.LastChannel -> { jumpBack(); true }
                         Key.DirectionUp, Key.ChannelUp -> { zap(+1); true }
@@ -1105,8 +1149,14 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
         ) {
-            Video(useController = false, liftSubtitles = showMenu || showBanner)
+            Video(useController = false, liftSubtitles = showMenu || showBanner, fill = fit)
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
+            if (fitOffered && !fitAsk && !showMenu && !showList) FitOffer(fit, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
+            if (fitAsk && channel != null) FitConfirm(
+                onKeep = { if (fitAsk) { fitAsk = false; FitScreen.set(this@PlayerActivity, channel.id, fit); runCatching { rootFocus.requestFocus() } } },
+                onUndo = { fitAsk = false; fit = !fit; runCatching { rootFocus.requestFocus() } },
+                modifier = Modifier.align(Alignment.Center),
+            )
 
             status?.let {
                 Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(18.dp))

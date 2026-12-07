@@ -1,6 +1,6 @@
 {
   "versionCode": 39,
   "versionName": "2.0.2",
-  "notes": "Lodestar 2.0.2: when Lodestar starts again, it picks up what you were watching when it closed: the same channel, or your film or episode where you left off.",
+  "notes": "Lodestar 2.0.2: the Live TV tab is now the TV guide. Lodestar reopens what you were watching when it starts again. Faster channel switching. Channels that don't fill your screen can be stretched to fit (OK, then keep or go back). Remove channels from Recent and titles from Continue watching with a button.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk"
 }

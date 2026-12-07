@@ -154,6 +154,8 @@ fun TvGuide(
     jump: GuideJump = remember { GuideJump() },
     /** The channel still playing after Back from the player: shown in the header's tile. */
     watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null,
+    /** Holding OK on a channel's programme. */
+    onHold: ((Channel) -> Unit)? = null,
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -300,6 +302,7 @@ fun TvGuide(
                                                     move != null || (!forward && cell.start <= windowStart && onLeave())
                                                 },
                                                 reminded = isReminded(c, cell.entry),
+                                                onLongClick = onHold?.let { h -> { h(c) } },
                                                 onClick = {
                                                     val e = cell.entry
                                                     if (e != null && e.start > System.currentTimeMillis()) remindFor = c to e
@@ -486,6 +489,7 @@ private fun GuideCellBox(
     colour: Brush = BlockColors[0],
     /** The channel's name, shown before the time in a row's first block. */
     channelLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(wantFocus) { if (wantFocus) { kotlinx.coroutines.delay(30); runCatching { fr.requestFocus() } } }
@@ -493,6 +497,7 @@ private fun GuideCellBox(
     val live = e != null && e.start <= now && now < e.end
     FocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         onFocus = onFocused,
         shape = RoundedCornerShape(12.dp),
         focusedScale = 1.0f,

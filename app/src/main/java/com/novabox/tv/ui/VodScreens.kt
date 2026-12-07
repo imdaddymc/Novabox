@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
@@ -549,6 +550,11 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             },
                             icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null,
                         )
+                        // Off "Continue watching" without holding OK (2.0.2).
+                        val partway = watch.values.firstOrNull { it.inProgress && it.item?.id == item.id }
+                        if (partway != null) NovaButton("Remove from Continue watching", {
+                            AppGraph.watch.dismiss(partway.key); vm.showToast("Removed from Continue watching")
+                        }, icon = Icons.Filled.Close)
                         NovaButton("Back", { vm.pop() })
                     }
                 }

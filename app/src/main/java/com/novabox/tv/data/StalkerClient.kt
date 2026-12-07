@@ -297,7 +297,12 @@ class StalkerClient(val profile: Profile) {
         return out
     }
 
-    suspend fun liveLink(c: Channel): String {
+    suspend fun liveLink(c: Channel, fast: Boolean = false): String {
+        // Faster zapping (2.0.2): a channel that needs no temporary link and already carries a real
+        // stream address plays straight away, skipping a round trip to the portal. A failure falls
+        // back to asking the portal (the player's retry calls this without [fast]).
+        val plain = cleanCmd(c.cmd)
+        if (fast && !c.useTmpLink && plain.startsWith("http") && "localhost" !in plain && "127.0.0.1" !in plain) return plain
         val link = runCatching {
             call(
                 mapOf("type" to "itv", "action" to "create_link", "cmd" to c.cmd, "series" to "", "forced_storage" to "undefined", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0")

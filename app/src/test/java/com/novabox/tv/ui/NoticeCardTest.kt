@@ -73,7 +73,7 @@ class NoticeCardTest {
         assertTrue(Notices.queue.value.isEmpty())
         rule.onNodeWithText("NEW EPISODE").assertDoesNotExist()
         // Focus went back to the tab bar.
-        rule.onNode(isFocused()).assertTextContains("Live TV")
+        rule.onNode(isFocused()).assertTextContains("TV Guide")
     }
 
     @Test fun watchGoesStraightToTheEpisode() {

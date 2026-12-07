@@ -83,17 +83,17 @@ class GuideOpensOnFocusTest {
         rule.mainClock.autoAdvance = false
         step()
         val root = rule.onRoot()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step()
-        org.junit.Assert.assertFalse("Entering Live lands on All channels, not the guide", vm.guideOpen)
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }; step(); step()
-        org.junit.Assert.assertTrue("Reaching TV guide opens it", vm.guideOpen)
+        org.junit.Assert.assertFalse(vm.guideOpen)
+        // 2.0.2: the Live TV tab is the guide; ▼ from the tab bar opens it full screen.
+        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step(); step()
+        org.junit.Assert.assertTrue("Moving into the tab opens the guide", vm.guideOpen)
         repeat(10) { rule.mainClock.advanceTimeBy(100) }
-        save("13-guide-opened-by-moving-to-it")
+        save("15-guide-opened-from-tab")
         // Back: guide → its categories; Back again closes it.
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step()
+        repeat(3) { if (vm.guideOpen) { rule.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step() } }
         org.junit.Assert.assertFalse(vm.guideOpen)
         org.junit.Assert.assertNull(vm.selectedGenre)
+        save("14-live-tab-is-the-guide")
     }
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
@@ -107,15 +107,13 @@ class GuideOpensOnFocusTest {
         org.junit.Assert.assertTrue(rule.runOnUiThread { LiveHandoff.offer(vm.channels[2], player) })
         step()
         val root = rule.onRoot()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionUp) }; step(); step()
+        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }; step(); step()
         org.junit.Assert.assertTrue(vm.guideOpen)
         org.junit.Assert.assertEquals("Still playing in the guide", "2", LiveHandoff.watching?.first?.id)
         org.junit.Assert.assertTrue(LiveHandoff.accepting)
         repeat(10) { rule.mainClock.advanceTimeBy(100) }
         // (No picture here: the video view can't be drawn off screen under Robolectric.)
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step()
-        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step()
+        repeat(3) { if (vm.guideOpen) { rule.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Back) }; step() } }
         org.junit.Assert.assertFalse(vm.guideOpen)
         org.junit.Assert.assertEquals("Still playing back in Live", "2", LiveHandoff.watching?.first?.id)
         rule.runOnUiThread { LiveHandoff.stop() }

@@ -36,7 +36,7 @@ sealed interface Route {
     data object NetworkCheck : Route
 }
 
-enum class HomeTab(val label: String) { LIVE("Live TV"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), FREE_TV("Free TV"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
+enum class HomeTab(val label: String) { LIVE("TV Guide"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), FREE_TV("Free TV"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
 
 /** Paged list of movies or series for one category. */
 class VodList {
@@ -106,6 +106,12 @@ class AppViewModel : ViewModel() {
 
     fun push(r: Route) { backStack.add(r) }
 
+    /** Groups the channels' copies (SD/HD/4K) in the background, ready for the first zap. */
+    private fun warmVariants() {
+        val list = AppGraph.channels
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { com.novabox.tv.data.Variants.warm(list) } }
+    }
+
     /**
      * What to reopen at start from [saved] (see LastWatched): a live channel within [list] (so ▲ ▼
      * zap as usual), a film or episode at its saved position. Null if it was another profile's.
@@ -157,6 +163,7 @@ class AppViewModel : ViewModel() {
         if (saved != null) {
             genres = saved.genres; channels = saved.channels
             AppGraph.channels = channels; AppGraph.genres = genres
+            warmVariants()
             findLogos()
             if (saved.movieCategories.isNotEmpty()) { categories[VodKind.MOVIE] = saved.movieCategories; selectDefaultCategory(VodKind.MOVIE) }
             if (saved.seriesCategories.isNotEmpty()) { categories[VodKind.SERIES] = saved.seriesCategories; selectDefaultCategory(VodKind.SERIES) }
@@ -180,6 +187,7 @@ class AppViewModel : ViewModel() {
                     if (g.isNotEmpty() || saved == null) genres = g
                     if (fresh != channels) channels = fresh
                     AppGraph.channels = channels
+                    warmVariants()
                     AppGraph.genres = genres
                     saveLists()
                     findLogos()
@@ -249,6 +257,8 @@ class AppViewModel : ViewModel() {
     /** The full-screen TV guide is open (over the Live tab), showing [guideGenre]'s channels. */
     var guideOpen by mutableStateOf(false)
     var guideGenre by mutableStateOf<String?>(null)
+    /** The tab bar has focus: only a move from there into the TV Guide tab opens the full guide. */
+    var tabsHaveFocus = false
     /** The guide's search text; blank shows the guide itself. */
     var guideQuery by mutableStateOf("")
 

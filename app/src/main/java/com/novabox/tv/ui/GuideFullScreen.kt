@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,7 +69,11 @@ private data class GuideCategory(val id: String?, val title: String)
  * guide goes to the categories and Back there closes the guide.
  */
 @Composable
-fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
+fun GuideFullScreen(
+    vm: AppViewModel, onPlay: (PlayRequest) -> Unit,
+    /** Shown under the tab bar as the Live TV tab (2.0.2): no focus, no Back; moving into it opens the full guide. */
+    preview: Boolean = false,
+) {
     val favs by AppGraph.favorites.channels.collectAsState()
     val recent by AppGraph.recent.channels.collectAsState()
     val categories = remember(vm.genres, vm.channels, favs, recent) {
@@ -88,6 +96,7 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     val resultsFr = remember { FocusRequester() }
     val searchFr = remember { FocusRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var recentAsk by remember { mutableStateOf<PlayRequest.Live?>(null) }
     val catState = rememberLazyListState()
 
     // The channel left playing after Back from the player keeps playing in the header while you
@@ -104,16 +113,18 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
     fun endSearch() { vm.guideQuery = ""; runCatching { searchFr.requestFocus() } }
 
     // Open straight onto what's on now on the top channel.
-    LaunchedEffect(Unit) {
+    // The tab bar is gone while the full guide is open (its focus callback doesn't say so).
+    if (!preview) androidx.compose.runtime.SideEffect { vm.tabsHaveFocus = false }
+    if (!preview) LaunchedEffect(Unit) {
         val sel = categories.indexOfFirst { it.id == vm.guideGenre }.coerceAtLeast(0)
         runCatching { catState.scrollToItem(sel) }
         repeat(20) { kotlinx.coroutines.delay(100); if (runCatching { entry.requestFocus() }.isSuccess) return@LaunchedEffect }
         toCategories()
     }
-    BackHandler { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }
+    if (!preview) BackHandler { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }
 
     // Back as a key too (like the category lists): Compose may otherwise spend it on moving focus.
-    Row(Modifier.fillMaxSize().onBackKey { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp)) {
+    Row(Modifier.fillMaxSize().onBackKey { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }.then(if (preview) Modifier.padding(top = 4.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp))) {
         // ---- Side: round buttons, then the categories.
         Column(
             Modifier.width(206.dp).fillMaxHeight().onPreviewKeyEvent { e ->
@@ -121,7 +132,8 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                 runCatching { (if (vm.guideQuery.isNotBlank()) resultsFr else entry).requestFocus() }.isSuccess
             },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+            // Under the tab bar the tab already says "TV Guide".
+            if (!preview) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
                     contentDescription = null, modifier = Modifier.size(28.dp),
@@ -129,7 +141,7 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Text("TV Guide", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
             }
-            Spacer(Modifier.height(14.dp))
+            if (!preview) Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(start = 2.dp)) {
                 RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to Live TV", Modifier.focusRequester(backFr)) { close() }
                 RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr)) { vm.loadNowEverywhere(); typing = true }
@@ -177,10 +189,35 @@ fun GuideFullScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         if (vm.guideQuery.isNotBlank()) {
             GuideSearchResults(vm, vm.guideQuery, Modifier.weight(1f), resultsFr, onLeave = { runCatching { searchFr.requestFocus() } }, onPlay = onPlay, onEdit = { typing = true })
         } else TvGuide(
-            vm, list, onPlay,
+            vm, list,
+            // In Recent, OK asks: watch it, or take it off the list (no need to hold OK).
+            { req -> if (vm.guideGenre == AppViewModel.RECENT && req is PlayRequest.Live) recentAsk = req else onPlay(req) },
             Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus },
             entry = entry, onLeave = { toCategories() }, jump = jump, watching = watching,
+            // Hold OK: off the Recent list there, else in or out of Favourites (the old channel list's buttons).
+            onHold = { c ->
+                if (vm.guideGenre == AppViewModel.RECENT) { AppGraph.recent.remove(c.id); vm.showToast("Removed from Recent") }
+                else { val added = !favs.any { it.id == c.id }; AppGraph.favorites.toggle(c); vm.showToast(if (added) "${c.name} added to Favourites" else "${c.name} removed from Favourites") }
+            },
         )
+    }
+    recentAsk?.let { req ->
+        val c = req.channels[req.index]
+        val fr = remember { FocusRequester() }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { fr.requestFocus() } }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { recentAsk = null }) {
+            Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
+                Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Recently watched", fontSize = 14.sp, color = Palette.muted)
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = RowGap) {
+                    NovaButton("Watch", { recentAsk = null; onPlay(req) }, Modifier.focusRequester(fr), icon = Icons.Filled.PlayArrow, primary = true)
+                    NovaButton("Remove from Recent", {
+                        recentAsk = null; AppGraph.recent.remove(c.id); vm.showToast("Removed from Recent")
+                    }, icon = Icons.Filled.Close)
+                }
+            }
+        }
     }
     if (typing) TextInputDialog("Search what's on now: a show or a channel", vm.guideQuery, onValue = { vm.guideQuery = it }, onDismiss = {
         typing = false
@@ -248,6 +285,20 @@ private fun GuideSearchResults(
             }
         }
     }
+}
+
+/**
+ * The Live TV tab: the TV guide itself (the old channel list only repeated its categories).
+ * Moving down from the tab bar opens it full screen, straight onto what's on now.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun LiveGuideTab(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
+    Box(
+        Modifier.fillMaxSize()
+            .focusProperties { enter = { if (vm.tabsHaveFocus) vm.guideOpen = true; FocusRequester.Cancel } }
+            .focusGroup(),
+    ) { GuideFullScreen(vm, onPlay, preview = true) }
 }
 
 /** A round icon-only button, like the guide's side buttons. */

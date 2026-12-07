@@ -930,9 +930,7 @@ class PlayerActivity : ComponentActivity() {
                 if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
                 PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
                 PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
-                // Exit sits on its own at the far right, away from the playback buttons.
-                Spacer(Modifier.weight(1f))
-                PlayerIconButton("Exit player", onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(19.dp)) }
+                // No on-screen exit (2.4.2): the remote's Back hides the controls, then leaves the player.
             }
         }
     }
@@ -1363,11 +1361,10 @@ class PlayerActivity : ComponentActivity() {
         ) {
             Text("${name.ifBlank { "This channel" }} isn't loading", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("It didn't start after $MAX_RETRIES tries: $why. Try loading it again, or press ▲ ▼ for another channel.", fontSize = 15.sp, color = Palette.muted)
+            Text("It didn't start after $MAX_RETRIES tries: $why. Try loading it again, press ▲ ▼ for another channel, or Back to leave.", fontSize = 15.sp, color = Palette.muted)
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = RowGap) {
                 NovaButton("Try again", onRetry, Modifier.focusRequester(first), icon = RestartIcon, primary = true)
-                NovaButton("Close player", onExit)
             }
         }
     }

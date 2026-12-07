@@ -768,7 +768,6 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                         if (partway != null) NovaButton("Remove from Continue watching", {
                             AppGraph.watch.dismiss(partway.key); vm.showToast("Removed from Continue watching")
                         }, icon = Icons.Filled.Close)
-                        NovaButton("Back", { vm.pop() })
                     }
                 }
                 if (item.kind == VodKind.SERIES) {

@@ -143,8 +143,8 @@ fun GuideFullScreen(
             }
             if (!preview) Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(start = 2.dp)) {
-                RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to Live TV", Modifier.focusRequester(backFr)) { close() }
-                RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr)) { vm.loadNowEverywhere(); typing = true }
+                // No on-screen Back (2.4.2): the remote's Back closes the guide.
+                RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr).focusRequester(backFr)) { vm.loadNowEverywhere(); typing = true }
                 RoundButton(Icons.Filled.Schedule, "Jump to now") {
                     vm.guideQuery = ""
                     jump.to = System.currentTimeMillis(); jump.count++

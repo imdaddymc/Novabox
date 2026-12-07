@@ -68,7 +68,6 @@ fun NetworkCheckScreen(vm: AppViewModel) {
             Spacer(Modifier.height(28.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 NovaButton(if (vm.netRunning) "Testing…" else "Run again", { vm.runNetworkCheck() }, Modifier.focusRequester(fr), icon = Icons.Filled.Refresh, primary = true)
-                NovaButton("Back", { vm.pop() }, icon = Icons.AutoMirrored.Filled.ArrowBack)
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {

@@ -1,7 +1,7 @@
 {
-  "versionCode": 50,
-  "versionName": "2.5.0",
-  "notes": "Lodestar 2.5: the tabs now run down the left side. Move right into a tab and the menu folds away; press ◀ past the categories, or Back from the categories, and it comes back on the tab you were on. ▲ ▼ move between tabs.",
+  "versionCode": 52,
+  "versionName": "2.5.2",
+  "notes": "Lodestar 2.5.2: pressing OK on a tab in the side menu (TV Guide, Movies, Series and the rest) now takes you straight into that tab's categories, the same as pressing ▶.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

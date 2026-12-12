@@ -1,7 +1,7 @@
 {
-  "versionCode": 50,
-  "versionName": "2.5.0",
-  "notes": "Lodestar 2.5: the tabs now run down the left side. Move right into a tab and the menu folds away; press ◀ past the categories, or Back from the categories, and it comes back on the tab you were on. ▲ ▼ move between tabs.",
+  "versionCode": 51,
+  "versionName": "2.5.1",
+  "notes": "Lodestar 2.5.1: when your provider won't hand out a channel or film, Lodestar now shows the provider's actual reason in plain words (for example HTTP 404, account in use on another screen, subscription expired) instead of quietly retrying. It also gives the provider a rest before asking again, so the box isn't blocked for longer.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

@@ -235,7 +235,10 @@ class MultiViewActivity : ComponentActivity() {
         t.status = "Tuning…"
         t.job = lifecycleScope.launch {
             val c = t.channel
-            val url = if (direct) c.cmd else runCatching { AppGraph.client?.liveLink(c) }.getOrNull()
+            val url = if (direct) c.cmd else try { AppGraph.client?.liveLink(c) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: com.novabox.tv.data.LinkRefused) { t.status = "${c.name}: ${e.reason}"; return@launch }
+                catch (e: Exception) { null }
             if (url.isNullOrBlank()) { t.status = "Couldn't tune ${c.name}"; return@launch }
             val p = t.player ?: buildPlayer(t).also { t.player = it }
             p.setMediaItem(MediaItem.Builder().setUri(url).apply { if (url.contains(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())

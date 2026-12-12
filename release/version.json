@@ -1,7 +1,7 @@
 {
-  "versionCode": 52,
-  "versionName": "2.5.2",
-  "notes": "Lodestar 2.5.2: pressing OK on a tab in the side menu (TV Guide, Movies, Series and the rest) now takes you straight into that tab's categories, the same as pressing ▶.",
+  "versionCode": 53,
+  "versionName": "2.5.3",
+  "notes": "Lodestar 2.5.3: on a show's episode page the count of earlier unwatched episodes is now part of the button (\"Mark 18 earlier watched\") instead of a squashed column of text. Also includes 2.5.1 (the provider's reason when it refuses a stream) and 2.5.2 (OK on a side-menu tab goes into its categories).",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

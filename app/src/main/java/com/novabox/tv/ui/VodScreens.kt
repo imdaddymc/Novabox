@@ -50,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
@@ -873,7 +875,7 @@ internal fun earlierEpisodes(seasons: List<Season>, si: Int, ep: Int): List<Pair
  * Under the focused episode (2.2): mark it watched or not, and mark every earlier episode watched in
  * one go. Plain buttons: ▼ from the episode row.
  */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeMarks(vm: AppViewModel, item: VodItem, seasons: List<Season>, si: Int, ep: Int, watch: Map<String, WatchEntry>) {
     val season = seasons.getOrNull(si) ?: return
@@ -882,13 +884,25 @@ private fun EpisodeMarks(vm: AppViewModel, item: VodItem, seasons: List<Season>,
     val earlier = remember(seasons, si, ep) { earlierEpisodes(seasons, si, ep) }
     val unwatchedEarlier = earlier.count { (s, e) -> watch[WatchEntry.episodeKey(item, s, e)]?.watched != true }
     val first = remember { FocusRequester() }
-    // ▼ from the episodes always lands on the first button.
-    Row(Modifier.padding(start = 10.dp, top = 4.dp).focusProperties { enter = { first } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // The whole row, padding included, scrolls into view: the focused button grows a little and its
+    // border was cut off at the bottom edge of the page.
+    val rowView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    // ▼ from the episodes always lands on the first button. FlowRow: with large system text the second
+    // button moves under the first instead of being cut off at the right edge.
+    FlowRow(
+        Modifier.padding(start = 10.dp, top = 4.dp, bottom = 12.dp).bringIntoViewRequester(rowView)
+            .onFocusChanged { if (it.hasFocus) scope.launch { runCatching { rowView.bringIntoView() } } }
+            .focusProperties { enter = { first } }.focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         NovaButton(if (watched) "Mark unwatched" else "Mark watched", {
             AppGraph.watch.mark(listOf(episodeMark(item, season, ep, withItem = true)), watched = !watched)
             vm.showToast(if (watched) "Episode $ep marked unwatched" else "Episode $ep marked watched")
         }, modifier = Modifier.focusRequester(first), icon = Icons.Filled.Check)
-        if (earlier.isNotEmpty()) NovaButton("Mark all earlier watched", {
+        // The count sits inside the label (2.5.1): a separate note beside the buttons got squeezed into a
+        // one-letter-wide column on a TV with the episode text filling the row.
+        if (earlier.isNotEmpty()) NovaButton(if (unwatchedEarlier > 0) "Mark $unwatchedEarlier earlier watched" else "Mark all earlier watched", {
             val marks = earlier.filter { (s, e) -> watch[WatchEntry.episodeKey(item, s, e)]?.watched != true }
                 .let { l -> l.mapIndexed { i, (s, e) -> episodeMark(item, s, e, withItem = i == l.lastIndex) } }
             val keys = marks.map { it.key }.toSet()
@@ -897,7 +911,6 @@ private fun EpisodeMarks(vm: AppViewModel, item: VodItem, seasons: List<Season>,
             AppGraph.watch.mark(marks, watched = true, olderThan = later)
             vm.showToast(if (marks.isEmpty()) "Earlier episodes were already watched" else "${marks.size} earlier episode${if (marks.size == 1) "" else "s"} marked watched")
         }, icon = Icons.Filled.DoneAll)
-        if (earlier.isNotEmpty() && unwatchedEarlier > 0) Text("$unwatchedEarlier earlier unwatched", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.align(Alignment.CenterVertically))
     }
 }
 

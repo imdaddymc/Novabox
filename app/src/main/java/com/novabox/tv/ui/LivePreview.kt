@@ -164,7 +164,10 @@ fun LivePreview(channel: Channel, active: Boolean, modifier: Modifier = Modifier
         note = null
         // Moving down the list shouldn't open a stream for every channel passed.
         delay(900)
-        val url = runCatching { AppGraph.client?.liveLink(channel) }.getOrNull()
+        val url = try { AppGraph.client?.liveLink(channel) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: com.novabox.tv.data.LinkRefused) { note = "Your provider refused this channel. Open it to see why."; return@LaunchedEffect }
+            catch (e: Exception) { null }
         if (url.isNullOrBlank()) { note = "No preview"; return@LaunchedEffect }
         val p = PreviewPlayer.get(context)
         p.setMediaItem(MediaItem.Builder().setUri(url).apply { if (url.contains(".m3u8", true)) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())

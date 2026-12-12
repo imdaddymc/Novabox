@@ -595,7 +595,8 @@ class PlayerActivity : ComponentActivity() {
                 hideAt = System.currentTimeMillis() + 5000
             } catch (e: Exception) {
                 android.util.Log.w("NovaPlay", "vod start failed: ${e.message}")
-                status = "Couldn't start playback: ${startProblem(e)}"
+                status = if (e is com.novabox.tv.data.LinkRefused) "${e.reason}\n\nYour internet and the TV are fine. Press Back to return."
+                else "Couldn't start playback: ${startProblem(e)}"
             }
         }
         LaunchedEffect(Unit) {
@@ -1026,6 +1027,13 @@ class PlayerActivity : ComponentActivity() {
                     return link
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
+                } catch (e: com.novabox.tv.data.LinkRefused) {
+                    // The whole account was refused: other copies would be too, and asking again only
+                    // makes the provider hold the block longer (2.5.1).
+                    android.util.Log.w("NovaPlay", "create_link refused for copy $i: ${e.reason}")
+                    if (e.waitMs > 0) throw e
+                    last = e
+                    return@repeat
                 } catch (e: Exception) {
                     android.util.Log.w("NovaPlay", "create_link failed for copy $i (try ${attempt + 1}): ${e.message}")
                     last = e
@@ -1088,6 +1096,9 @@ class PlayerActivity : ComponentActivity() {
         var retries by remember { mutableIntStateOf(0) }
         // Set (to the reason) when three tries failed: the viewer is asked whether to try again.
         var stuck by remember { mutableStateOf<String?>(null) }
+        // 2.5.1: the provider refused the stream link, in its own words. No automatic retries: the
+        // viewer is told why, and a retry waits out the hold-off so the provider isn't hammered.
+        var refused by remember { mutableStateOf<String?>(null) }
         // Free TV lists the same channel more than once (other feeds or qualities); when one feed
         // fails, the next one is tried before giving up.
         val triedFeeds = remember { mutableSetOf<String>() }
@@ -1128,7 +1139,7 @@ class PlayerActivity : ComponentActivity() {
             val c = channel ?: return@LaunchedEffect
             status = "Tuning…"
             retries = 0
-            stuck = null
+            stuck = null; refused = null
             epg = emptyList()
             showBanner = true
             bannerUntil = System.currentTimeMillis() + 5000
@@ -1169,6 +1180,19 @@ class PlayerActivity : ComponentActivity() {
                 }
                 status = null
                 epg = runCatching { client.shortEpg(c.id, 3) }.getOrDefault(emptyList())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.novabox.tv.data.LinkRefused) {
+                // Only this copy was refused (off air, not in the package): the channel as picked may still play.
+                val client = AppGraph.client
+                if (e.waitMs == 0L && best.first().id != c.id && client != null) {
+                    copyIndex = best.indexOfFirst { it.id == c.id }.coerceAtLeast(0); badgeNote = ""
+                    try { play(client.liveLink(c, fast = true)); status = null; return@LaunchedEffect }
+                    catch (e2: com.novabox.tv.data.LinkRefused) { status = null; refused = e2.reason; return@LaunchedEffect }
+                    catch (e2: Exception) { status = "Couldn't tune: ${e2.message}"; return@LaunchedEffect }
+                }
+                status = null
+                refused = e.reason
             } catch (e: Exception) {
                 status = "Couldn't tune: ${e.message}"
             }
@@ -1189,7 +1213,13 @@ class PlayerActivity : ComponentActivity() {
         fun retune(c: Channel, forceHls: Boolean = false) {
             scope.launch {
                 if (req.direct) play(c.cmd, forceHls)
-                else runCatching { AppGraph.client?.liveLink(c) }.getOrNull()?.let { play(it) }
+                else {
+                    val link = try { AppGraph.client?.liveLink(c) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: com.novabox.tv.data.LinkRefused) { status = null; refused = e.reason; return@launch }
+                    catch (e: Exception) { null }
+                    link?.let { play(it) }
+                }
                 watchStart()
             }
         }
@@ -1311,6 +1341,19 @@ class PlayerActivity : ComponentActivity() {
             }
             TrackPanelHost(panel, Modifier.align(Alignment.CenterEnd)) { panel = null; showMenu = false }
 
+            LaunchedEffect(refused) { if (refused != null) player.stop() }
+            refused?.let { why ->
+                ProviderRefused(channel?.name.orEmpty(), why, Modifier.align(Alignment.Center)) {
+                    refused = null; retries = 0
+                    channel?.let { c ->
+                        status = "Asking your provider for ${c.name} again…"
+                        copyIndex = 0
+                        val f = copies.firstOrNull() ?: c
+                        badgeNote = f.takeIf { it.id != c.id }?.name.orEmpty()
+                        retune(f)
+                    }
+                }
+            }
             stuck?.let { why ->
                 StreamStuck(channel?.name.orEmpty(), why, Modifier.align(Alignment.Center),
                     onRetry = {
@@ -1350,6 +1393,7 @@ class PlayerActivity : ComponentActivity() {
             }) { if (!showMenu && !showList && panel == null) runCatching { rootFocus.requestFocus() } }
         }
     }
+
 
     /** After three failed tries: try again, or leave. ▲ ▼ still change channel. */
     @Composable
@@ -1472,6 +1516,49 @@ internal fun resolutionLabel(width: Int, height: Int): String {
         else -> "${h}p"
     }
 }
+
+/**
+ * The provider refused the stream link (2.5.1): its reason in plain words. "Try again" waits out
+ * the hold-off (counting down on the button) and then asks once. ▲ ▼ still change channel.
+ */
+@Composable
+internal fun ProviderRefused(name: String, why: String, modifier: Modifier, waitSeconds: () -> Int = { AppGraph.client?.linkWaitSeconds() ?: 0 }, onRetry: () -> Unit) {
+    val first = remember { FocusRequester() }
+    var wait by remember { mutableIntStateOf(waitSeconds()) }
+    var queued by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            wait = waitSeconds()
+            if (wait <= 0 && queued) { queued = false; onRetry(); break }
+            delay(1000)
+        }
+    }
+    Column(
+        modifier.width(600.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp),
+    ) {
+        Text("Your provider won't play ${name.ifBlank { "this channel" }}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.height(10.dp))
+        Text(why, fontSize = 16.sp, color = Color.White)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (wait > 0) "Your internet and the TV are fine. Lodestar is giving the provider a rest before asking again, so it doesn't block the box for longer. Press ▲ ▼ for another channel, or Back to leave."
+            else "Your internet and the TV are fine. Press Try again to ask once more, ▲ ▼ for another channel, or Back to leave.",
+            fontSize = 14.sp, color = Palette.muted,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = RowGap) {
+            val label = when {
+                queued -> "Trying in ${formatWait(wait)}…"
+                wait > 0 -> "Try again (wait ${formatWait(wait)})"
+                else -> "Try again"
+            }
+            NovaButton(label, { if (wait > 0) queued = !queued else onRetry() }, Modifier.focusRequester(first), icon = RestartIcon, primary = true)
+        }
+    }
+}
+
+private fun formatWait(s: Int) = "%d:%02d".format(s / 60, s % 60)
 
 /** Plain words for a Media3 error code name, for the on-screen message. */
 /** Automatic tries before the viewer is asked whether to keep trying. */

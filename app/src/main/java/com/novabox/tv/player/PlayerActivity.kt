@@ -193,6 +193,132 @@ private fun SkipIcon(back: Boolean, seconds: Int) {
     }
 }
 
+@Composable
+internal fun VodControls(
+    req: PlayRequest.Vod, playing: Boolean, position: Long, duration: Long, resumedAt: Long, scrubStart: Int,
+    onBack10: () -> Unit, onToggle: () -> Unit, onFwd30: () -> Unit, onStartOver: () -> Unit,
+    onTracks: (Int) -> Unit, onExit: () -> Unit, onSeekTo: (Long) -> Unit, onSkipIntro: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    // The controls open on the timeline (2.6.2): ◀ ▶ scrub, OK plays/pauses, ▼ reaches the buttons.
+    val first = remember { FocusRequester() }
+    val startDir = remember { scrubStart }
+    LaunchedEffect(Unit) {
+        if (runCatching { first.requestFocus() }.isFailure) { delay(50); runCatching { first.requestFocus() } }
+    }
+    Column(
+        modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
+            .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
+    ) {
+        Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
+        if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
+        Spacer(Modifier.height(14.dp))
+        SeekBar(position, duration, onSeekTo, onToggle, Modifier.focusRequester(first), startDir)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = RowGap, verticalAlignment = Alignment.CenterVertically) {
+            // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
+            PlayerIconButton("Back 10 seconds", onBack10) { SkipIcon(back = true, seconds = 10) }
+            PlayerIconButton(if (playing) "Pause" else "Play", onToggle, primary = true) {
+                Icon(if (playing) PauseIcon else Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
+            }
+            PlayerIconButton("Forward 30 seconds", onFwd30) { SkipIcon(back = false, seconds = 30) }
+            if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(20.dp)) }
+            if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
+            PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
+            PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
+            // No on-screen exit (2.4.2): the remote's Back hides the controls, then leaves the player.
+        }
+    }
+}
+
+/**
+ * The progress bar, focused when the controls open (▲ from the buttons comes back). ◀ ▶ scrub: holding a direction
+ * speeds up (10 s, then 30 s, 1 min, and bigger jumps). The time to jump to is shown above the
+ * bar, and playback jumps there on OK or a moment after you stop moving.
+ */
+@Composable
+private fun SeekBar(
+    position: Long, duration: Long, onSeekTo: (Long) -> Unit, onToggle: () -> Unit,
+    modifier: Modifier = Modifier, startDir: Int = 0,
+) {
+    var focused by remember { mutableStateOf(false) }
+    // The press that opened the controls is already the first 10 s step.
+    var target by remember {
+        mutableStateOf<Long?>(if (startDir != 0 && duration > 0) (position + startDir * 10_000L).coerceIn(0L, duration) else null)
+    }
+    LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        delay(900); onSeekTo(t); target = null
+    }
+    val shown = target ?: position
+    val fraction = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(formatTime(position), fontSize = 14.sp, color = Color.White, modifier = Modifier.width(80.dp))
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.weight(1f).height(56.dp)
+                .then(modifier)
+                .onFocusChanged {
+                    // Only on losing focus: the first callback (not focused yet) mustn't drop the opening step.
+                    val lost = focused && !it.isFocused
+                    focused = it.isFocused
+                    if (lost) target?.let { t -> onSeekTo(t); target = null }
+                }
+                .onPreviewKeyEvent { e ->
+                    // Back while scrubbing drops the new spot and stays where playback is.
+                    if (e.key == Key.Back && target != null) { if (e.type == KeyEventType.KeyUp) target = null; return@onPreviewKeyEvent true }
+                    if (e.type != KeyEventType.KeyDown || duration <= 0) return@onPreviewKeyEvent false
+                    val dir = when (e.key) {
+                        Key.DirectionLeft -> -1
+                        Key.DirectionRight -> 1
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            // OK jumps to the new spot while scrubbing, otherwise plays/pauses.
+                            val t = target
+                            if (t != null) { onSeekTo(t); target = null } else if (e.nativeKeyEvent.repeatCount == 0) onToggle()
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    val held = e.nativeKeyEvent.repeatCount
+                    val step = when {
+                        held < 3 -> 10_000L
+                        held < 10 -> 30_000L
+                        held < 20 -> 60_000L
+                        else -> maxOf(120_000L, duration / 40)
+                    }
+                    target = ((target ?: position) + dir * step).coerceIn(0L, duration)
+                    true
+                }
+                .focusable(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val barH = if (focused) 8.dp else 4.dp
+            Box(Modifier.fillMaxWidth().height(barH).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.teal, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            if (focused) {
+                val x = maxWidth * fraction
+                Box(Modifier.offset(x = x - 10.dp).size(20.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                Text(
+                    formatTime(shown), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18),
+                    modifier = Modifier.offset(x = (x - 30.dp).coerceIn(0.dp, maxWidth - 60.dp), y = (-26).dp)
+                        .width(60.dp).background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .padding(vertical = 2.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        Text(if (duration > 0) formatTime(duration) else "--:--", fontSize = 14.sp, color = Palette.muted,
+            modifier = Modifier.width(80.dp).padding(start = 12.dp))
+    }
+}
+
+internal fun formatTime(ms: Long): String {
+    val t = ms / 1000
+    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
 
@@ -694,6 +820,8 @@ class PlayerActivity : ComponentActivity() {
         }
 
         fun poke() { controls = true; hideAt = System.currentTimeMillis() + 5000 }
+        // ◀ ▶ with the controls hidden open them on the timeline and start scrubbing that way (2.6.2).
+        var scrubStart by remember { mutableStateOf(0) }
         fun seek(deltaMs: Long) {
             val max = if (duration > 0) duration else Long.MAX_VALUE
             player.seekTo((player.currentPosition + deltaMs).coerceIn(0, max))
@@ -731,10 +859,10 @@ class PlayerActivity : ComponentActivity() {
                     }
                     if (e.type != KeyEventType.KeyDown || controls || panel != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
-                        Key.DirectionLeft -> { seek(-10_000); true }
-                        Key.DirectionRight -> { seek(30_000); true }
-                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { okDown = true; true }
-                        Key.DirectionUp, Key.DirectionDown, Key.Menu -> { poke(); true }
+                        Key.DirectionLeft -> { scrubStart = -1; poke(); true }
+                        Key.DirectionRight -> { scrubStart = 1; poke(); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { scrubStart = 0; okDown = true; true }
+                        Key.DirectionUp, Key.DirectionDown, Key.Menu -> { scrubStart = 0; poke(); true }
                         else -> false
                     }
                 }
@@ -753,7 +881,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             AnimatedVisibility(controls && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-                VodControls(req, playing, position, duration, resumedAt,
+                VodControls(req, playing, position, duration, resumedAt, scrubStart,
                     onBack10 = { seek(-10_000) }, onToggle = { toggle() }, onFwd30 = { seek(30_000) },
                     onStartOver = { player.seekTo(0); position = 0; resumedAt = 0; poke() },
                     onTracks = { panel = it }, onExit = { finish() },
@@ -899,113 +1027,6 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    @Composable
-    private fun VodControls(
-        req: PlayRequest.Vod, playing: Boolean, position: Long, duration: Long, resumedAt: Long,
-        onBack10: () -> Unit, onToggle: () -> Unit, onFwd30: () -> Unit, onStartOver: () -> Unit,
-        onTracks: (Int) -> Unit, onExit: () -> Unit, onSeekTo: (Long) -> Unit, onSkipIntro: (() -> Unit)? = null,
-    ) {
-        val first = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
-        Column(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
-                .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
-        ) {
-            Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
-            if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
-            Spacer(Modifier.height(14.dp))
-            SeekBar(position, duration, onSeekTo)
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = RowGap, verticalAlignment = Alignment.CenterVertically) {
-                // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
-                PlayerIconButton("Back 10 seconds", onBack10) { SkipIcon(back = true, seconds = 10) }
-                PlayerIconButton(if (playing) "Pause" else "Play", onToggle, Modifier.focusRequester(first), primary = true) {
-                    Icon(if (playing) PauseIcon else Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
-                }
-                PlayerIconButton("Forward 30 seconds", onFwd30) { SkipIcon(back = false, seconds = 30) }
-                if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(20.dp)) }
-                if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
-                PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
-                PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
-                // No on-screen exit (2.4.2): the remote's Back hides the controls, then leaves the player.
-            }
-        }
-    }
-
-    /**
-     * The progress bar. Press ▲ from the buttons to reach it, then ◀ ▶ to scrub: holding a direction
-     * speeds up (10 s, then 30 s, 1 min, and bigger jumps). The time to jump to is shown above the
-     * bar, and playback jumps there on OK or a moment after you stop moving.
-     */
-    @Composable
-    private fun SeekBar(position: Long, duration: Long, onSeekTo: (Long) -> Unit) {
-        var focused by remember { mutableStateOf(false) }
-        var target by remember { mutableStateOf<Long?>(null) }
-        LaunchedEffect(target) {
-            val t = target ?: return@LaunchedEffect
-            delay(900); onSeekTo(t); target = null
-        }
-        val shown = target ?: position
-        val fraction = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatTime(position), fontSize = 14.sp, color = Color.White, modifier = Modifier.width(80.dp))
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                Modifier.weight(1f).height(56.dp)
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        if (!it.isFocused) target?.let { t -> onSeekTo(t); target = null }
-                    }
-                    .onPreviewKeyEvent { e ->
-                        // Back while scrubbing drops the new spot and stays where playback is.
-                        if (e.key == Key.Back && target != null) { if (e.type == KeyEventType.KeyUp) target = null; return@onPreviewKeyEvent true }
-                        if (e.type != KeyEventType.KeyDown || duration <= 0) return@onPreviewKeyEvent false
-                        val dir = when (e.key) {
-                            Key.DirectionLeft -> -1
-                            Key.DirectionRight -> 1
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { target?.let { t -> onSeekTo(t); target = null }; return@onPreviewKeyEvent true }
-                            else -> return@onPreviewKeyEvent false
-                        }
-                        val held = e.nativeKeyEvent.repeatCount
-                        val step = when {
-                            held < 3 -> 10_000L
-                            held < 10 -> 30_000L
-                            held < 20 -> 60_000L
-                            else -> maxOf(120_000L, duration / 40)
-                        }
-                        target = ((target ?: position) + dir * step).coerceIn(0L, duration)
-                        true
-                    }
-                    .focusable(),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                val barH = if (focused) 8.dp else 4.dp
-                Box(Modifier.fillMaxWidth().height(barH).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
-                Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.teal, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
-                if (focused) {
-                    val x = maxWidth * fraction
-                    Box(Modifier.offset(x = x - 10.dp).size(20.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
-                    Text(
-                        formatTime(shown), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18),
-                        modifier = Modifier.offset(x = (x - 30.dp).coerceIn(0.dp, maxWidth - 60.dp), y = (-26).dp)
-                            .width(60.dp).background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                            .padding(vertical = 2.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
-            }
-            Text(if (duration > 0) formatTime(duration) else "--:--", fontSize = 14.sp, color = Palette.muted,
-                modifier = Modifier.width(80.dp).padding(start = 12.dp))
-        }
-    }
-
-    private fun formatTime(ms: Long): String {
-        val t = ms / 1000
-        val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
     /**

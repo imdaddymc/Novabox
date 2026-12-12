@@ -156,7 +156,7 @@ class AppViewModel : ViewModel() {
 
     fun pop(): Boolean {
         if (backStack.size <= 1) return false
-        if (backStack.last() is Route.Details) restoreFocus = true
+        if (backStack.last() is Route.Details) { restoreFocus = true; episodeFocus = null }
         backStack.removeAt(backStack.lastIndex)
         return true
     }
@@ -514,8 +514,15 @@ class AppViewModel : ViewModel() {
         }
     }
 
-    fun openDetails(item: VodItem) {
+    /**
+     * The show whose page was opened under the player from Continue watching (2.6.5): coming back from
+     * the player lands on the episode watched last, so another one is a step away. Cleared on leaving the page.
+     */
+    var episodeFocus by mutableStateOf<String?>(null)
+
+    fun openDetails(item: VodItem, focusLastEpisode: Boolean = false) {
         seasons = emptyList()
+        episodeFocus = if (focusLastEpisode) item.id else null
         push(Route.Details(item))
         if (item.kind == VodKind.SERIES) {
             seasonsLoading = true

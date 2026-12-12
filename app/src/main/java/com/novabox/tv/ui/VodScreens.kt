@@ -189,7 +189,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
-            if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
+            if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> openContinue(vm, e, onPlay) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
             else if (cat == NEW_EPISODES) NewEpisodesGrid(vm, fresh)
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz, { watchAz = it; AppGraph.settings.watchlistSortAz = it }, watchLetter, { watchLetter = it })
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
@@ -479,6 +479,29 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
     }
 }
 
+/**
+ * OK on a Continue watching card. An episode plays with its show's page opened underneath (2.6.5):
+ * Back from the player lands there on the episode watched last, and Back again returns to this list.
+ * Films play as before; episodes saved by Lodestar Web carry no play command, so they open the page.
+ */
+internal fun openContinue(vm: AppViewModel, e: WatchEntry, onPlay: (PlayRequest) -> Unit) {
+    val item = e.item
+    when {
+        e.cmd.isBlank() && item != null -> vm.openDetails(item)
+        item != null && e.key.startsWith("e:") -> { vm.openDetails(item, focusLastEpisode = true); onPlay(e.toRequest()) }
+        else -> onPlay(e.toRequest())
+    }
+}
+
+/** The season (index into [seasons]) and episode of [item] watched most recently, if it's still listed. */
+internal fun lastEpisodeSpot(entries: Collection<WatchEntry>, item: VodItem, seasons: List<Season>): Pair<Int, Int>? {
+    val prefix = "e:${item.id}:"
+    val last = entries.filter { it.key.startsWith(prefix) && it.episode != null }.maxByOrNull { it.updatedAt } ?: return null
+    val si = seasons.indexOfFirst { it.id == last.key.removePrefix(prefix).substringBeforeLast(':') }
+    if (si < 0 || last.episode !in seasons[si].episodes) return null
+    return si to last.episode!!
+}
+
 /** Films and series to offer in "Continue watching": one card per series, newest first. */
 internal fun continueFor(entries: Collection<WatchEntry>, kind: VodKind): List<WatchEntry> =
     entries.filter { it.inProgress && it.item?.kind == kind }
@@ -715,6 +738,32 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
             androidx.compose.runtime.withFrameNanos { }
         }
     }
+    // Opened from Continue watching (2.6.5): each time the app comes back from the player, land on the
+    // episode watched last (it may have autoplayed on), in its season, wherever the season order puts it.
+    val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val targetFocus = remember { FocusRequester() }
+    var targetEp by remember(item.id) { mutableStateOf<Int?>(null) }
+    var resumes by remember { mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val currentWatch by androidx.compose.runtime.rememberUpdatedState(watch)
+    LaunchedEffect(resumes, vm.seasons, vm.episodeFocus) {
+        if (vm.episodeFocus != item.id || vm.seasons.isEmpty() || resumes == 0) return@LaunchedEffect
+        val (si, ep) = lastEpisodeSpot(currentWatch.values, item, vm.seasons) ?: return@LaunchedEffect
+        pickedSeason = si
+        targetEp = ep
+        androidx.compose.runtime.withFrameNanos { }
+        // The episode row is the page's last item but the spacer.
+        runCatching { pageList.scrollToItem((pageList.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)) }
+        repeat(20) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { targetFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
     // A corner card closed: back to the first button.
     val refocusSeen = remember { vm.refocus }
     LaunchedEffect(vm.refocus) { if (vm.refocus != refocusSeen) runCatching { playFocus.requestFocus() } }
@@ -732,7 +781,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                 Text(item.name.take(1), fontSize = 64.sp, color = Color(0x99FFFFFF), fontWeight = FontWeight.ExtraBold)
                 if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyColumn(Modifier.weight(1f), state = pageList, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                     // Kept short so the title, info and buttons always fit on screen together.
                     Text(item.name, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -811,6 +860,12 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             // ▼ from the buttons lands on the season shown, not on the order button (◀ reaches it).
                             val selectedPill = remember { FocusRequester() }
                             val selectedKey = vm.seasons.getOrNull(seasonIdx)?.id
+                            // A season picked from outside the row (back from the player) is scrolled into view.
+                            LaunchedEffect(selectedKey, order) {
+                                if (selectedKey != null && seasonRow.layoutInfo.visibleItemsInfo.none { it.key == selectedKey }) {
+                                    runCatching { seasonRow.scrollToItem(order.indexOf(seasonIdx) + 1) }
+                                }
+                            }
                             LazyRow(state = seasonRow, modifier = Modifier.focusProperties {
                                 enter = { if (seasonRow.layoutInfo.visibleItemsInfo.any { it.key == selectedKey }) selectedPill else FocusRequester.Default }
                             }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
@@ -846,9 +901,13 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 SectionTitle("EPISODES")
                                 // Long seasons open where you left off, or at the newest episode for long daily
                                 // shows, instead of making you scroll from episode 1.
-                                val startIdx = remember(item.id, season.id) { episodeStartIndex(season.episodes) { ep -> watch[WatchEntry.episodeKey(item, season, ep)] } }
-                                val epState = remember(item.id, season.id) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = startIdx) }
-                                var shownEp by remember(item.id, season.id) { mutableStateOf(season.episodes.getOrNull(startIdx)) }
+                                val jumpEp = targetEp?.takeIf { it in season.episodes }
+                                val startIdx = remember(item.id, season.id, jumpEp) {
+                                    jumpEp?.let { (season.episodes.indexOf(it) - 1).coerceAtLeast(0) }
+                                        ?: episodeStartIndex(season.episodes) { ep -> watch[WatchEntry.episodeKey(item, season, ep)] }
+                                }
+                                val epState = remember(item.id, season.id, jumpEp) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = startIdx) }
+                                var shownEp by remember(item.id, season.id, jumpEp) { mutableStateOf(jumpEp ?: season.episodes.getOrNull(startIdx)) }
                                 // Moving onto an episode scrolls the page so its description underneath is in view.
                                 val aboutView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
                                 var epMoves by remember { mutableIntStateOf(0) }
@@ -862,7 +921,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                     items(season.episodes) { ep ->
                                         val w = watch[WatchEntry.episodeKey(item, season, ep)]
                                         FocusSurface(
-                                            modifier = Modifier.spotItem(epSpot, ep == shownEp),
+                                            modifier = Modifier.spotItem(epSpot, ep == shownEp).then(if (ep == jumpEp) Modifier.focusRequester(targetFocus) else Modifier),
                                             onClick = { onPlay(episodeRequest(item, season, ep)) },
                                             focusedScale = 1.08f,
                                             onFocus = { shownEp = ep; epMoves++ },

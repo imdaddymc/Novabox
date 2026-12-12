@@ -97,4 +97,26 @@ class TabRailTest {
         // Into the page again lands on the category you were in.
         press(Key.DirectionRight); focused("Comedy")
     }
+
+    /** 2.5.1: OK on a tab goes into its categories, like ▶, instead of waiting on the menu. */
+    @Test fun okOnTabEntersCategories() {
+        val vm = vm(HomeTab.MOVIES)
+        vm.categories[VodKind.MOVIE] = listOf("Action", "Comedy", "Drama").mapIndexed { i, n -> Genre("$i", n) }
+        vm.selectedCategory[VodKind.MOVIE] = "1"
+        vm.categories[VodKind.SERIES] = listOf("Drama shows", "Kids").mapIndexed { i, n -> Genre("s$i", n) }
+        vm.selectedCategory[VodKind.SERIES] = "s1"
+        listOf("0", "1", "2").forEach { c ->
+            vm.list(VodKind.MOVIE, c).apply { hasMore = false; items.addAll((1..6).map { show("$c-$it", "Film $c-$it", VodKind.MOVIE) }) }
+        }
+        listOf("s0", "s1").forEach { c ->
+            vm.list(VodKind.SERIES, c).apply { hasMore = false; items.addAll((1..6).map { show("$c-$it", "Show $c-$it") }) }
+        }
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        focused("Movies")
+        press(Key.DirectionCenter); focused("Comedy"); assertFalse(vm.tabsHaveFocus)
+        press(Key.DirectionLeft); press(Key.DirectionLeft); focused("Movies")
+        press(Key.DirectionDown); focused("Series")
+        press(Key.Enter); focused("Kids"); assertEquals(HomeTab.SERIES, vm.tab)
+    }
 }

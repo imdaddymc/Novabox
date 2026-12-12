@@ -19,6 +19,17 @@ import java.util.concurrent.TimeUnit
 open class PortalException(msg: String) : Exception(msg)
 /** The portal answered and turned this box down (MAC unknown or blocked, login rejected). */
 class PortalRefused(msg: String) : PortalException(msg)
+/** The portal answered with an HTTP error status. */
+class PortalHttpException(val code: Int) : PortalException("HTTP $code")
+
+/**
+ * The provider wouldn't hand out a stream link (2.5.1). [reason] is what it said, in plain words;
+ * [waitMs] is how long Lodestar holds off before asking again, so a refusing portal isn't hammered.
+ */
+class LinkRefused(val reason: String, val waitMs: Long) : PortalException(reason)
+
+/** Why a link was refused, and whether it's about the whole account (then all requests hold off) or just this item. */
+data class LinkProblem(val reason: String, val accountWide: Boolean = true)
 
 /**
  * Client for Stalker / Ministra middleware portals (the protocol MAG set-top boxes use).
@@ -46,6 +57,17 @@ class StalkerClient(val profile: Profile) {
     @Volatile private var token: String = ""
     private val loginMutex = Mutex()
     var loggedIn = false
+    // The endpoint that worked last: a login after the session expired goes straight back to it
+    // instead of sweeping every possible address (each sweep is several requests to the provider).
+    @Volatile private var knownEndpoint: String? = null
+    // A failed login is remembered for a while: anything that needs the portal meanwhile gets the
+    // same answer without asking again.
+    @Volatile private var loginFailure: Pair<Long, Exception>? = null
+    // Stream-link refusals (2.5.1): until [refusedUntil] no new link is asked for; each refusal in a
+    // row doubles the wait (30 s, 1, 2, 4, then 5 min). A link handed out clears it.
+    @Volatile private var refusal: LinkRefused? = null
+    @Volatile private var refusedUntil = 0L
+    @Volatile private var refusalsInRow = 0
         private set
 
     /** Headers the stream servers usually expect too. */
@@ -93,8 +115,18 @@ class StalkerClient(val profile: Profile) {
     }
 
     suspend fun login() = withContext(Dispatchers.IO) { loginMutex.withLock {
+        if (loggedIn) return@withLock
+        loginFailure?.let { (at, e) -> if (System.currentTimeMillis() - at < LOGIN_RETRY_MS) throw e }
+        try { loginOnce() } catch (e: Exception) {
+            loginFailure = System.currentTimeMillis() to e
+            throw e
+        }
+        loginFailure = null
+    } }
+
+    private fun loginOnce() {
         val errors = mutableListOf<String>()
-        for (ep in candidateEndpoints(profile.portalUrl)) {
+        for (ep in knownEndpoint?.let { listOf(it) } ?: candidateEndpoints(profile.portalUrl)) {
             try {
                 endpoint = ep
                 referer = if (ep.contains("/stalker_portal/")) ep.substringBefore("server/load.php") + "c/"
@@ -106,7 +138,8 @@ class StalkerClient(val profile: Profile) {
                 if (token.isEmpty()) throw PortalException("empty token")
                 getProfile()
                 loggedIn = true
-                return@withLock
+                knownEndpoint = ep
+                return
             } catch (e: PortalSays) {
                 loggedIn = false
                 throw PortalRefused(e.message ?: "The portal refused this device")
@@ -116,7 +149,7 @@ class StalkerClient(val profile: Profile) {
         }
         loggedIn = false
         throw PortalException("Could not log in to the portal. Check the URL, and that your provider has registered this MAC address: $mac\n" + errors.take(3).joinToString("\n"))
-    } }
+    }
 
     private fun getProfile() {
         val metrics = JSONObject().apply {
@@ -170,7 +203,7 @@ class StalkerClient(val profile: Profile) {
         http.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.code == 401 || body.contains("Authorization failed", ignoreCase = true)) throw AuthExpired()
-            if (!resp.isSuccessful) throw PortalException("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw PortalHttpException(resp.code)
             val start = body.indexOf('{')
             if (start < 0) throw PortalException("Unexpected response from portal")
             return JSONObject(body.substring(start))
@@ -189,6 +222,7 @@ class StalkerClient(val profile: Profile) {
             rawCall(params)
         } catch (e: AuthExpired) {
             loggedIn = false
+            token = ""
             login()
             rawCall(params)
         }
@@ -302,13 +336,57 @@ class StalkerClient(val profile: Profile) {
         // stream address plays straight away, skipping a round trip to the portal. A failure falls
         // back to asking the portal (the player's retry calls this without [fast]).
         val plain = cleanCmd(c.cmd)
-        if (fast && !c.useTmpLink && plain.startsWith("http") && "localhost" !in plain && "127.0.0.1" !in plain) return plain
-        val link = runCatching {
-            call(
-                mapOf("type" to "itv", "action" to "create_link", "cmd" to c.cmd, "series" to "", "forced_storage" to "undefined", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0")
-            ).optJSONObject("js")?.optString("cmd").orEmpty()
-        }.getOrDefault("")
-        return cleanCmd(link.ifBlank { c.cmd })
+        val playable = plain.startsWith("http") && !isPlaceholder(plain)
+        if (fast && !c.useTmpLink && playable) return plain
+        // 2.5.1: when the portal refuses, the channel's own address is used only if it's a real one;
+        // a placeholder (http://localhost/ch/123) can never play, so the provider's reason is shown
+        // instead of retrying it.
+        return try {
+            createLink(mapOf("type" to "itv", "action" to "create_link", "cmd" to c.cmd, "series" to "", "forced_storage" to "undefined", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0"))
+        } catch (e: LinkRefused) {
+            if (playable) plain else throw e
+        }
+    }
+
+    /** Seconds before Lodestar will ask the provider for a stream link again (0 when it may now). */
+    fun linkWaitSeconds(): Int = ((refusedUntil - System.currentTimeMillis()).coerceAtLeast(0) / 1000).toInt()
+
+    /**
+     * Asks the portal for a stream link. A refusal (an HTTP error, an error code in the answer, an
+     * empty or placeholder link, or a failed login) becomes a [LinkRefused] in plain words, and holds
+     * off further requests for a while so retries don't make the provider block the box.
+     */
+    private suspend fun createLink(params: Map<String, String>): String {
+        if (System.currentTimeMillis() < refusedUntil) refusal?.let { throw LinkRefused(it.reason, refusedUntil - System.currentTimeMillis()) }
+        val js = try {
+            call(params).optJSONObject("js")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            // The provider couldn't be reached at all: not a refusal, no hold-off.
+            throw PortalException("Couldn't reach your provider (${e.message ?: e.javaClass.simpleName}). Check the TV's internet connection.")
+        } catch (e: Exception) {
+            // A film or episode whose file is gone answers 404 for that one item (2.4.1): other copies may play.
+            if (params["type"] == "vod" && e is PortalHttpException && e.code == 404)
+                throw refused(LinkProblem("Your provider couldn't find this video's file (HTTP 404). It may have been removed; try another copy or try again later.", accountWide = false))
+            throw refused(LinkProblem(refusalReason(e)))
+        }
+        val link = cleanCmd(js?.optString("cmd").orEmpty().takeUnless { it == "null" }.orEmpty())
+        val why = linkError(js)
+        if (why != null || link.isBlank() || isPlaceholder(link)) {
+            throw refused(why ?: LinkProblem("Your provider didn't give a stream address for this (it sent back an empty link). This usually means the account is blocked for a while, the subscription has ended, or the same account is in use on another device."))
+        }
+        refusal = null; refusedUntil = 0L; refusalsInRow = 0
+        return link
+    }
+
+    private fun refused(p: LinkProblem): LinkRefused {
+        // Only for this channel or film (off air, not in the package): other ones can still be asked for.
+        if (!p.accountWide) return LinkRefused(p.reason, 0)
+        val wait = (REFUSAL_WAIT_MS shl refusalsInRow.coerceAtMost(4)).coerceAtMost(REFUSAL_MAX_WAIT_MS)
+        refusalsInRow++
+        refusedUntil = System.currentTimeMillis() + wait
+        return LinkRefused(p.reason, wait).also { refusal = it }
     }
 
     // ---------------------------------------------------------------- VOD + series
@@ -523,15 +601,12 @@ class StalkerClient(val profile: Profile) {
     /** [withSeries] false leaves out the episode number (some portals hand back a broken link for a file with it). */
     suspend fun vodLink(cmd0: String, episode: Int? = null, withSeries: Boolean = true, filePick: Int = 0): String {
         val cmd = if (cmd0.startsWith(EPISODE_PREFIX)) episodeFileCmd(cmd0, filePick) else cmd0
-        val js = call(
+        return createLink(
             mapOf(
                 "type" to "vod", "action" to "create_link", "cmd" to cmd, "series" to (episode?.takeIf { withSeries }?.toString() ?: ""),
                 "forced_storage" to "", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0",
             )
-        ).optJSONObject("js")
-        val link = js?.optString("cmd").orEmpty()
-        if (link.isBlank()) throw PortalException("The portal did not return a stream link")
-        return cleanCmd(link)
+        )
     }
 
     // ---------------------------------------------------------------- helpers
@@ -553,6 +628,62 @@ class StalkerClient(val profile: Profile) {
 
         private val SHOW_WORDS = Regex("""\b(tv ?shows?|web ?series|series|serials?|dramas|seasons?|shows|novelas?|dizi)\b""", RegexOption.IGNORE_CASE)
         fun isShowCategory(title: String) = SHOW_WORDS.containsMatchIn(title)
+
+        /** How long the first refusal holds off new link requests; doubles each time, up to the max. */
+        const val REFUSAL_WAIT_MS = 30_000L
+        const val REFUSAL_MAX_WAIT_MS = 5 * 60_000L
+        /** A failed login isn't repeated for this long. */
+        const val LOGIN_RETRY_MS = 20_000L
+
+        /** A stream address that can't play: what portals send in place of a real link. */
+        fun isPlaceholder(link: String): Boolean {
+            val l = link.lowercase()
+            return "://localhost" in l || "://127.0.0.1" in l || l.endsWith("://") || l.removePrefix("http://").removePrefix("https://").substringBefore('/').isBlank()
+        }
+
+        /** The error a portal put in its create_link answer, in plain words (null when there's none). */
+        fun linkError(js: JSONObject?): LinkProblem? {
+            js ?: return null
+            val raw = listOf("error", "msg", "block_msg", "message").firstNotNullOfOrNull { k ->
+                js.optString(k).trim().takeIf { it.isNotEmpty() && it != "null" && it != "0" && it != "false" }
+            } ?: return null
+            return when (raw.lowercase().replace(' ', '_')) {
+                "limit", "max_connections", "too_many_connections", "user_limit" -> LinkProblem(
+                    "Your provider says the account is already watching on as many screens as it allows (\"$raw\"). Stop playback on the other device or app using this account, then try again.")
+                "nothing_to_play" -> LinkProblem(
+                    "Your provider says there's nothing to play for this right now (\"$raw\"). It may be off air or removed.", accountWide = false)
+                "link_fault" -> LinkProblem(
+                    "Your provider's server couldn't make a link for this (\"$raw\"). It's a problem on their side; try again in a few minutes.", accountWide = false)
+                "not_available", "access_denied", "forbidden", "not_allowed", "not_subscribed" -> LinkProblem(
+                    "Your provider says your subscription doesn't include this (\"$raw\").", accountWide = false)
+                "expired", "account_expired", "subscription_expired" -> LinkProblem(
+                    "Your provider says the subscription has expired (\"$raw\").")
+                "blocked", "account_blocked", "banned" -> LinkProblem(
+                    "Your provider says this account or box is blocked (\"$raw\").")
+                else -> LinkProblem("Your provider says: \"$raw\"")
+            }
+        }
+
+        private fun httpReason(code: Int) = when (code) {
+            404 -> "Your provider's server answered \"not found\" (HTTP 404) instead of a stream link. Providers often do this for a while after a box asks too many times, or when the account is logged in on another device."
+            403 -> "Your provider refused the request (HTTP 403, forbidden). The account or this box may be blocked, or the subscription may have ended."
+            429 -> "Your provider says there have been too many requests (HTTP 429). It should let the box back in after a short wait."
+            401 -> "Your provider wouldn't accept this box's login (HTTP 401)."
+            in 500..599 -> "Your provider's server has a problem (HTTP $code). It's on their side; try again in a few minutes."
+            else -> "Your provider answered with an error (HTTP $code) instead of a stream link."
+        }
+
+        /** Why a create_link request failed, in plain words. */
+        fun refusalReason(e: Exception): String = when (e) {
+            is PortalHttpException -> httpReason(e.code)
+            // A login that failed while getting the link: the portal's own words (blocked MAC, expired account).
+            is PortalRefused -> "Your provider turned this box away: ${e.message}"
+            is AuthExpired -> "Your provider ended this box's session and wouldn't start a new one (\"Authorization failed\"). The same account may be in use on another device."
+            is PortalException -> Regex("HTTP (\\d{3})").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                ?.let { "Lodestar couldn't log in to your provider again. ${httpReason(it)}" }
+                ?: "Lodestar couldn't log in to your provider again (${e.message?.lineSequence()?.firstOrNull() ?: "no answer"})."
+            else -> "Your provider sent back something Lodestar couldn't read (${e.message ?: e.javaClass.simpleName})."
+        }
 
         fun cleanCmd(cmd: String): String {
             var c = cmd.trim()

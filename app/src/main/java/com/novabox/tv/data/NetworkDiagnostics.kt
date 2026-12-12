@@ -135,7 +135,7 @@ class NetworkDiagnostics(private val context: Context) {
         set(6, CheckState.RUNNING, "Opening ${channel.name}…")
         val link = timed { client.liveLink(channel) }
         if (link.error != null || link.value.isNullOrBlank()) {
-            set(6, CheckState.FAIL, "Couldn't get a stream link for ${channel.name}")
+            set(6, CheckState.FAIL, link.error?.let { "${channel.name}: $it" } ?: "Couldn't get a stream link for ${channel.name}")
             return@withContext
         }
         val stream = download(link.value, seconds = 6, headers = client.playbackHeaders(), isStream = true)

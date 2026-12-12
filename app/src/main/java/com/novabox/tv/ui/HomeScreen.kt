@@ -84,6 +84,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
     // folds away once you move right into a tab's categories or content. ◀ past the first column,
     // or Back past the categories, opens it again on the tab you're on.
     var railOpen by remember { mutableStateOf(true) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun focusTab() { railOpen = true; runCatching { tabFocus.getValue(vm.tab).requestFocus() } }
 
     LaunchedEffect(Unit) {
@@ -170,7 +171,11 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                 ) {
                     vm.visibleTabs.forEach { t ->
                         FocusSurface(
-                            onClick = { vm.tab = t },
+                            // OK on a tab goes into it, the same as ▶ (2.5.1): straight to its categories.
+                            onClick = {
+                                vm.tab = t
+                                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                            },
                             onFocus = { if (vm.tab != t) runCatching { tabFocus.getValue(vm.tab).requestFocus() } },
                             selected = vm.tab == t,
                             shape = RoundedCornerShape(50),

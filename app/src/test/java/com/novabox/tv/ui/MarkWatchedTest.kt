@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -74,8 +75,10 @@ class MarkWatchedTest {
         rule.onNodeWithText("Mark unwatched").assertIsFocused()
 
         press(Key.DirectionRight)
-        rule.onNodeWithText("Mark all earlier watched").assertIsFocused()
+        // The count is in the label: 8 in season 1 + 3 before episode 4.
+        rule.onNodeWithText("Mark 11 earlier watched").assertIsFocused()
         press(Key.DirectionCenter)
+        rule.onNodeWithText("Mark all earlier watched").assertIsFocused()
         (1..8).forEach { assertTrue("S1E$it", AppGraph.watch.get(WatchEntry.episodeKey(show, s1, it))?.watched == true) }
         (1..3).forEach { assertTrue("S2E$it", AppGraph.watch.get(WatchEntry.episodeKey(show, s2, it))?.watched == true) }
         assertEquals(null, AppGraph.watch.get(WatchEntry.episodeKey(show, s2, 5)))
@@ -91,4 +94,42 @@ class MarkWatchedTest {
         press(Key.DirectionCenter)                     // unmark episode 4
         assertFalse(AppGraph.watch.get(WatchEntry.episodeKey(show, s2, 4))!!.watched)
     }
+
+    /** 2.5.1: the earlier-episode count reads on one line at TV sizes and with large system text. */
+    private fun countFitsOnOneLine(shot: String) {
+        AppGraph.init(ApplicationProvider.getApplicationContext())
+        AppGraph.favorites.switchProfile("t"); AppGraph.watchlist.switchProfile("t"); AppGraph.watch.switchProfile("t")
+        AppGraph.watch.entries.value.keys.forEach { AppGraph.watch.remove(it) }
+        val show = VodItem("78", VodKind.SERIES, "Hospital Days", "", "", "Doctors.", "2001", "", "", "", "", "", emptyList(), "1")
+        val s0 = Season("78:1", "Season 1", "c", (1..8).toList())
+        val s1 = Season("78:2", "Season 2", "c", (1..22).toList(), episodeText = mapOf(11 to EpisodeText("My Wonderful Life",
+            "Over Christmas, two doctors work together on a tricky case. Meanwhile, the ER overflows with patients and a surprising amount of holiday cheer.")))
+        val vm = AppViewModel().apply { seasons = listOf(s0, s1) }
+        rule.setContent { NovaTheme { ScreenBackground { DetailsScreen(vm, show) {} } } }
+        rule.waitForIdle()
+        press(Key.DirectionDown)                       // buttons → seasons
+        press(Key.DirectionRight)                      // Season 2
+        rule.waitUntil(2000) { runCatching { rule.onNodeWithText("Season 2").assertIsFocused() }.isSuccess }
+        press(Key.DirectionDown)                       // episode row: episode 1
+        repeat(10) { press(Key.DirectionRight) }       // episode 11: 8 + 10 earlier
+        press(Key.DirectionDown)
+        rule.onNodeWithText("Mark watched").assertIsFocused()
+        save(shot)
+        val label = rule.onNodeWithText("Mark 18 earlier watched", useUnmergedTree = true)
+        label.assertExists()
+        // One line: about as tall as one line of 16sp text, and inside the screen.
+        val b = label.fetchSemanticsNode().boundsInRoot
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val density = rule.density.density
+        val fontScale = rule.density.fontScale
+        assertTrue("label wraps: ${b.height / density}dp tall", b.height / density < 30f * fontScale)
+        assertTrue("label off screen: $b in $root", b.right <= root.right)
+        save(shot)
+    }
+
+    @Test fun countFits960() = countFitsOnOneLine("03-count-960")
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-land-television-mdpi") fun countFits1280() = countFitsOnOneLine("04-count-1280")
+
+    @Test @Config(fontScale = 1.3f) fun countFitsLargeText() = countFitsOnOneLine("05-count-large-text")
 }

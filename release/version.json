@@ -1,7 +1,7 @@
 {
-  "versionCode": 50,
-  "versionName": "2.5.0",
-  "notes": "Lodestar 2.5: the tabs now run down the left side. Move right into a tab and the menu folds away; press ◀ past the categories, or Back from the categories, and it comes back on the tab you were on. ▲ ▼ move between tabs.",
+  "versionCode": 54,
+  "versionName": "2.6.0",
+  "notes": "Lodestar 2.6: Jump to letter is no longer a row in the category list. Every category (and your Watchlist) has a bar above the posters: Sort (Recently added or A–Z) and Show (All titles or Starting with a letter). Press ▲ from the first row of posters to reach it. Also includes 2.5.1–2.5.3: the provider's reason when it refuses a stream, OK on a side-menu tab goes into its categories, and the earlier-episode count inside its button.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

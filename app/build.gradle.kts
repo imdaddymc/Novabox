@@ -13,8 +13,8 @@ android {
         applicationId = "com.novabox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 57
-        versionName = "2.6.3"
+        versionCode = 58
+        versionName = "2.6.4"
         // The Lodestar Web server that keeps sync codes, offered until the user types another.
         // Kept out of the repo: set LODESTAR_SYNC_SERVER when building a release.
         buildConfigField("String", "SYNC_SERVER", "\"" + (System.getenv("LODESTAR_SYNC_SERVER") ?: "") + "\"")

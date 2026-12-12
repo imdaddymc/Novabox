@@ -1,7 +1,7 @@
 {
-  "versionCode": 57,
-  "versionName": "2.6.3",
-  "notes": "Lodestar 2.6.3: on a show's page you can list seasons Latest first. Press ◀ from the seasons to reach the order button; your choice is remembered for every show.",
+  "versionCode": 58,
+  "versionName": "2.6.4",
+  "notes": "Lodestar 2.6.4: on a show's page, seasons can be listed Latest first (press ◀ from the seasons to reach the order button; your choice is remembered). In the film and series player, ◀ ▶ now stay on the timeline and scrub; ▼ reaches the buttons.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

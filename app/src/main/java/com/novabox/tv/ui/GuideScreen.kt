@@ -209,7 +209,7 @@ fun TvGuide(
         c to GuideCell(e, e?.start ?: windowStart, e?.end ?: windowEnd)
     }
     Column(modifier.fillMaxHeight()) {
-        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry), watching)
+        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry), watching, guideHeadline(vm, shown.first))
         Box(Modifier.padding(top = 12.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(Color(0x226B7CFF)))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val nameW = 112.dp
@@ -431,7 +431,7 @@ internal fun dayAndTime(t: Long, fmt: java.text.SimpleDateFormat): String {
 
 /** The big header: the focused channel's logo with the programme's progress, then what's on. */
 @Composable
-private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null) {
+private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null, headline: String = "No guide information") {
     val (c, cell) = info
     val e = cell.entry
     Row(Modifier.fillMaxWidth().height(118.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -454,7 +454,7 @@ private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDat
         Column(Modifier.weight(1f)) {
             Text("${c.number}  ·  ${c.name}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(e?.title ?: "No guide information", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(e?.title ?: headline, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 when {
                     e != null && e.isLive(now) -> Badge("LIVE", Palette.teal)
                     reminded -> Badge("REMINDER SET", Palette.gold, Icons.Filled.NotificationsActive)
@@ -546,4 +546,11 @@ private fun GuideCellBox(
             )
         }
     }
+}
+
+/** The guide header's text for a channel without a programme: still loading, failed (and why), or none. */
+internal fun guideHeadline(vm: AppViewModel, c: com.novabox.tv.data.Channel): String = when {
+    vm.epg[c.id] == null -> "Loading guide…"
+    vm.guideError[c.id] != null -> "Guide unavailable (${vm.guideError[c.id]})"
+    else -> "No guide information"
 }

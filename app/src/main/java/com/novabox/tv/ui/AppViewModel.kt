@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface Route {
     data object Connecting : Route
@@ -326,11 +327,39 @@ class AppViewModel : ViewModel() {
     }
 
     /** Loads a longer guide for one row of the TV guide; a few channels at a time. */
+    /** Channels whose guide couldn't be fetched (shown as "No information", fetched again on Refresh or when seen again). */
+    private val guideFailed = mutableSetOf<String>()
+    /** Why a channel's guide couldn't be fetched (shown in the guide's header), e.g. "HTTP 404" or "no answer in 20 s". */
+    val guideError = mutableStateMapOf<String, String>()
+
+    /**
+     * Fetches [c]'s guide row. A row never waits forever: each try gives up after 20 s, a failed
+     * try is repeated twice (5 s, then 15 s later), and after that the row shows "No information".
+     */
     fun loadGuide(c: Channel) {
         if (!guideAsked.add(c.id)) return
         viewModelScope.launch {
-            val list = guideLimit.withPermit { runCatching { client?.shortEpg(c.id, 12) }.getOrNull() }
-            if (list != null) epg[c.id] = list else guideAsked.remove(c.id)
+            var list: List<EpgEntry>? = null
+            var why: String? = null
+            for (wait in GUIDE_RETRY_WAITS) {
+                if (wait > 0) delay(wait)
+                val got = guideLimit.withPermit {
+                    runCatching { withTimeoutOrNull(GUIDE_TRY_MS) { client?.shortEpg(c.id, 12) } ?: throw Exception("no answer in ${GUIDE_TRY_MS / 1000} s") }
+                }
+                list = got.getOrNull()
+                if (list != null) break
+                why = got.exceptionOrNull()?.let { (it as? com.novabox.tv.data.PortalHttpException)?.let { h -> "HTTP ${h.code}" } ?: it.message ?: it.javaClass.simpleName }
+            }
+            if (list != null) {
+                guideFailed.remove(c.id); guideError.remove(c.id)
+                epg[c.id] = list
+            } else {
+                guideFailed.add(c.id)
+                guideError[c.id] = why ?: "no answer"
+                // Stop "Loading…"; keep anything already shown. Seen again or Refresh asks once more.
+                if (epg[c.id] == null) epg[c.id] = emptyList()
+                guideAsked.remove(c.id)
+            }
         }
     }
 
@@ -343,17 +372,21 @@ class AppViewModel : ViewModel() {
         const val ADDED = "__added"
         /** How many titles "Recently added" shows. */
         const val ADDED_MAX = 60
+        /** A guide row's tries: wait before each (ms). */
+        val GUIDE_RETRY_WAITS = longArrayOf(0L, 5_000L, 15_000L)
+        const val GUIDE_TRY_MS = 20_000L
     }
 
     fun loadEpg(c: Channel) {
         epgJob?.cancel()
         val cached = epg[c.id]
         val now = System.currentTimeMillis()
-        if (cached != null && (cached.isEmpty() || cached.any { it.start <= now && now < it.end })) return
+        if (cached != null && c.id !in guideFailed && (cached.isEmpty() || cached.any { it.start <= now && now < it.end })) return
         epgJob = viewModelScope.launch {
             delay(350) // wait until focus settles while scrolling
-            val list = runCatching { client?.shortEpg(c.id, 6) }.getOrNull() ?: emptyList()
-            epg[c.id] = list
+            val got = runCatching { client?.shortEpg(c.id, 6) }.getOrNull()
+            if (got != null) guideFailed.remove(c.id)
+            epg[c.id] = got ?: epg[c.id] ?: emptyList()
         }
     }
 

@@ -189,6 +189,10 @@ class SettingsStore(context: Context) {
     var favSortAz: Boolean
         get() = prefs.getBoolean("favSortAz", false)
         set(v) { prefs.edit().putBoolean("favSortAz", v).apply() }
+    /** A show's seasons listed newest first (true) or from season 1 (false), on its details page (2.6.3). */
+    var seasonsLatestFirst: Boolean
+        get() = prefs.getBoolean("seasonsLatestFirst", false)
+        set(v) { prefs.edit().putBoolean("seasonsLatestFirst", v).apply() }
     /** The watchlist shown A–Z (true) or most recently added first (false). */
     /** Sort picked on the bar above a category's posters (2.6): A–Z instead of newest first. */
     var categorySortAz: Boolean

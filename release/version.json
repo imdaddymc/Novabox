@@ -1,7 +1,7 @@
 {
-  "versionCode": 55,
-  "versionName": "2.6.1",
-  "notes": "Lodestar 2.6.1: TV guide rows no longer sit on \"Loading…\" forever. Each row tries up to three times; if your provider still gives no guide, the row says \"No information\" and the header says why (for example HTTP 404).",
+  "versionCode": 57,
+  "versionName": "2.6.3",
+  "notes": "Lodestar 2.6.3: on a show's page you can list seasons Latest first. Press ◀ from the seasons to reach the order button; your choice is remembered for every show.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

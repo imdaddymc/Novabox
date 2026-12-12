@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.tv.material3.Icon
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
@@ -700,7 +703,11 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     val next = if (item.kind == VodKind.SERIES) remember(watch, vm.seasons) { nextEpisode(watch.values, item, vm.seasons) } else null
     LaunchedEffect(vm.seasons) { rememberSeasons(item, vm.seasons) }
     val playFocus = remember { FocusRequester() }
-    var seasonIdx by remember { mutableIntStateOf(0) }
+    // Season order (2.6.3): newest first or from season 1, remembered for every show.
+    var latestFirst by remember { mutableStateOf(AppGraph.settings.seasonsLatestFirst) }
+    // Index into vm.seasons (always oldest first); -1 until picked = the first season shown.
+    var pickedSeason by remember(item.id) { mutableIntStateOf(-1) }
+    val seasonIdx = if (pickedSeason in vm.seasons.indices) pickedSeason else if (latestFirst) vm.seasons.lastIndex.coerceAtLeast(0) else 0
     // The buttons sit in a lazy list that may not be laid out on the first frame: try again for a few frames.
     LaunchedEffect(Unit) {
         repeat(10) {
@@ -798,11 +805,29 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                     if (vm.seasons.size > 1) item {
                         Column {
                             SectionTitle("SEASONS")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                                itemsIndexed(vm.seasons) { i, s ->
+                            val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState()
+                            val order = remember(vm.seasons, latestFirst) { vm.seasons.indices.toList().let { if (latestFirst) it.reversed() else it } }
+                            val scope = androidx.compose.runtime.rememberCoroutineScope()
+                            // ▼ from the buttons lands on the season shown, not on the order button (◀ reaches it).
+                            val selectedPill = remember { FocusRequester() }
+                            val selectedKey = vm.seasons.getOrNull(seasonIdx)?.id
+                            LazyRow(state = seasonRow, modifier = Modifier.focusProperties {
+                                enter = { if (seasonRow.layoutInfo.visibleItemsInfo.any { it.key == selectedKey }) selectedPill else FocusRequester.Default }
+                            }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                                item(key = "order") {
+                                    SeasonOrderButton(latestFirst) {
+                                        latestFirst = !latestFirst
+                                        AppGraph.settings.seasonsLatestFirst = latestFirst
+                                        pickedSeason = -1
+                                        scope.launch { seasonRow.scrollToItem(0) }
+                                    }
+                                }
+                                items(order, key = { vm.seasons[it].id }) { i ->
+                                    val s = vm.seasons[i]
                                     // How much of the season is watched (2.3): "8/16", or ✓ when all of it is.
                                     val seen = s.episodes.count { ep -> watch[WatchEntry.episodeKey(item, s, ep)]?.watched == true }
-                                    FocusSurface(onClick = { seasonIdx = i }, onFocus = { seasonIdx = i }, selected = i == seasonIdx, shape = RoundedCornerShape(50)) { f ->
+                                    FocusSurface(onClick = { pickedSeason = i }, onFocus = { pickedSeason = i }, selected = i == seasonIdx,
+                                        modifier = if (i == seasonIdx) Modifier.focusRequester(selectedPill) else Modifier, shape = RoundedCornerShape(50)) { f ->
                                         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(s.name, fontSize = 15.sp)
                                             if (seen > 0 && s.episodes.isNotEmpty()) Text(
@@ -881,6 +906,18 @@ internal fun episodeMark(item: VodItem, season: Season, ep: Int, withItem: Boole
     poster = if (withItem) item.poster else "", cmd = if (withItem) season.cmdFor(ep) else "", episode = ep, direct = false,
     positionMs = 0, durationMs = 0, updatedAt = 0, watched = true, item = if (withItem) item else null,
 )
+
+/** Flips the season order on a show's page (2.6.3): "Latest first" or "First season first". OK toggles. */
+@Composable
+internal fun SeasonOrderButton(latestFirst: Boolean, onToggle: () -> Unit) {
+    FocusSurface(onClick = onToggle, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f) { _ ->
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.SwapVert, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (latestFirst) "Latest first" else "First season first", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
 
 /** Every episode before [ep] of season [si], earlier seasons included, oldest first. */
 internal fun earlierEpisodes(seasons: List<Season>, si: Int, ep: Int): List<Pair<Season, Int>> =

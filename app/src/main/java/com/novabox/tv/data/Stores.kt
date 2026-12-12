@@ -190,6 +190,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("favSortAz", false)
         set(v) { prefs.edit().putBoolean("favSortAz", v).apply() }
     /** The watchlist shown A–Z (true) or most recently added first (false). */
+    /** Sort picked on the bar above a category's posters (2.6): A–Z instead of newest first. */
+    var categorySortAz: Boolean
+        get() = prefs.getBoolean("categorySortAz", false)
+        set(v) { prefs.edit().putBoolean("categorySortAz", v).apply() }
+
     var watchlistSortAz: Boolean
         get() = prefs.getBoolean("watchlistSortAz", false)
         set(v) { prefs.edit().putBoolean("watchlistSortAz", v).apply() }

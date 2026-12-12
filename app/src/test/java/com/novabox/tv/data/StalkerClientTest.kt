@@ -87,6 +87,12 @@ class StalkerClientTest {
         assertEquals("120 min", page.items.single().duration)
         assertTrue(page.hasMore)
 
+        // 2.6: A–Z asks the portal for name order; a letter is sent as Ministra's "abc" filter.
+        c.vodPage(VodKind.MOVIE, "*", 1, az = true, letter = 'S')
+        val asked = requests.last { it.requestUrl!!.queryParameter("action") == "get_ordered_list" }.requestUrl!!
+        assertEquals("name", asked.queryParameter("sortby"))
+        assertEquals("S", asked.queryParameter("abc"))
+
         val show = c.vodPage(VodKind.SERIES, "*", 1).items.single()
         val seasons = c.seasons(show)
         assertEquals(2, seasons.size)

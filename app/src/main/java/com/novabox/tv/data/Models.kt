@@ -167,7 +167,8 @@ data class Season(
 data class EpgEntry(val title: String, val description: String, val start: Long, val end: Long)
 
 /** [fetched]: rows the portal sent, before any were left out (shows on the Movies tab). */
-data class Page<T>(val items: List<T>, val totalItems: Int, val page: Int, val pageSize: Int, val fetched: Int = items.size) {
+/** [lastName]: the last title the portal sent on this page, before any were left out. */
+data class Page<T>(val items: List<T>, val totalItems: Int, val page: Int, val pageSize: Int, val fetched: Int = items.size, val lastName: String? = null) {
     val hasMore get() = pageSize > 0 && page * pageSize < totalItems
 }
 

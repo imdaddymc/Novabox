@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -383,22 +384,35 @@ fun RemoveModeButton(on: Boolean, onToggle: () -> Unit, modifier: Modifier = Mod
 /** The letter a title files under: A–Z, or # for anything else. Ignores a leading "The". */
 fun letterOf(name: String): Char = sortKey(name).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'
 
-/** A grid of the letters [letters] (2.3, Jump to letter). OK on one picks it; Back closes. */
+/** Every letter a title can start with, for portal categories where we can't know which are used. */
+val ALL_LETTERS: List<Char> = ('A'..'Z').toList() + '#'
+
+/**
+ * Picks the letter titles must start with (2.3 Jump to letter, a filter since 2.6): "All titles" on
+ * top, then a grid of [letters]. Opens on [selected]. OK picks; Back closes.
+ */
 @Composable
-fun LetterDialog(letters: List<Char>, onPick: (Char) -> Unit, onDismiss: () -> Unit) {
+fun LetterDialog(letters: List<Char>, onPick: (Char?) -> Unit, onDismiss: () -> Unit, selected: Char? = null) {
     val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        // As the app's other dialogs: a moment for the dialog's window to take focus, then the first letter.
+        // As the app's other dialogs: a moment for the dialog's window to take focus, then the picked letter.
         androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp).width(560.dp)) {
-            Text("Jump to letter", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        val start = selected?.takeIf { it in letters }
+        Column(Modifier.testTag("letters").background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp).width(560.dp)) {
+            Text("Titles starting with", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
-            letters.chunked(7).forEachIndexed { r, row ->
+            FocusSurface(
+                onClick = { onPick(null) }, selected = selected == null, shape = RoundedCornerShape(50), focusedScale = 1.05f,
+                modifier = Modifier.padding(bottom = 12.dp).then(if (start == null) Modifier.focusRequester(first) else Modifier),
+            ) { _ ->
+                Text("All titles", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            }
+            letters.chunked(7).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                    row.forEachIndexed { c, l ->
+                    row.forEach { l ->
                         FocusSurface(
-                            onClick = { onPick(l) }, shape = RoundedCornerShape(50), focusedScale = 1.1f,
-                            modifier = Modifier.size(62.dp).then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier),
+                            onClick = { onPick(l) }, selected = l == selected, shape = RoundedCornerShape(50), focusedScale = 1.1f,
+                            modifier = Modifier.size(62.dp).then(if (l == start) Modifier.focusRequester(first) else Modifier),
                         ) { _ ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("$l", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                         }
@@ -409,10 +423,30 @@ fun LetterDialog(letters: List<Char>, onPick: (Char) -> Unit, onDismiss: () -> U
     }
 }
 
-/** The "Jump to letter" pill. */
+/** The "starts with" pill on the bar above a category's posters: "All titles" or "Starting with S". */
 @Composable
-fun JumpButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusSurface(onClick = onClick, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
-        Text("Jump to letter", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+fun LetterButton(letter: Char?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FocusSurface(onClick = onClick, selected = letter != null, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
+        Text(if (letter == null) "All titles" else "Starting with $letter", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    }
+}
+
+/**
+ * The bar above a category's posters (2.6): Sort (Recently added / A–Z) and Show (All titles or
+ * one letter), all reached with ▲ from the first row of posters and picked with OK.
+ */
+@Composable
+fun CategoryFilterBar(
+    az: Boolean, onSort: (Boolean) -> Unit, letter: Char?, onLetter: (Char?) -> Unit,
+    modifier: Modifier = Modifier, letters: List<Char> = ALL_LETTERS, extra: @Composable () -> Unit = {},
+) {
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (picking) LetterDialog(letters, onPick = { picking = false; onLetter(it) }, onDismiss = { picking = false }, selected = letter)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        SortPills(az, onSort)
+        Spacer(Modifier.width(20.dp))
+        Text("Show", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(end = 12.dp))
+        LetterButton(letter, { picking = true })
+        extra()
     }
 }

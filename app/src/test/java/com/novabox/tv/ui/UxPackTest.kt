@@ -6,6 +6,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -80,7 +82,7 @@ class UxPackTest {
         press(Key.DirectionRight)                    // tabs → Watchlist category
         press(Key.DirectionRight)                    // → first poster (Charlie, newest)
         press(Key.DirectionUp)                       // → the buttons above
-        rule.onNodeWithText("Remove titles").let { press(Key.DirectionRight); press(Key.DirectionRight) }
+        rule.onNodeWithText("Remove titles").let { press(Key.DirectionRight); press(Key.DirectionRight); press(Key.DirectionRight) }
         focused("Remove titles")
         press(Key.DirectionCenter)
         focused("Done")
@@ -90,33 +92,74 @@ class UxPackTest {
         assertEquals(2, AppGraph.watchlist.items.value.size)
     }
 
-    @Test fun jumpToLetterInCategories() {
+    /** 2.6: no Jump row in the category list; each category has Sort + "starts with" above its posters. */
+    @Test fun letterFilterInsideCategory() {
         val vm = vm(HomeTab.MOVIES)
+        AppGraph.settings.categorySortAz = false
         val names = listOf("Action", "Bollywood", "Comedy", "Documentary", "Drama", "Family", "Hindi Movies", "Horror", "Kids", "Netflix", "Punjabi", "Sci-Fi", "Thriller", "Western")
         vm.categories[VodKind.MOVIE] = names.mapIndexed { i, n -> Genre("$i", n) }
         vm.selectedCategory[VodKind.MOVIE] = "0"
         names.indices.forEach { vm.list(VodKind.MOVIE, "$it").hasMore = false }
+        val films = listOf("Zodiac", "Speed", "Alien", "Skyfall", "Brave", "The Sting").mapIndexed { i, n -> show("f$i", n, VodKind.MOVIE) }
+        vm.list(VodKind.MOVIE, "0").items.addAll(films)
+        // What the portal would send for "starts with S" in A–Z and newest-first order.
+        vm.list(VodKind.MOVIE, "0", VodView(letter = 'S')).apply { items.addAll(films.filter { letterOf(it.name) == 'S' }); hasMore = false }
+        vm.list(VodKind.MOVIE, "0", VodView(az = true, letter = 'S')).apply { items.addAll(films.filter { letterOf(it.name) == 'S' }.sortedBy { sortKey(it.name) }); hasMore = false }
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
         rule.waitForIdle()
         press(Key.DirectionRight)                    // → Action
         focused("Action")
-        press(Key.DirectionUp)                       // → Recently added
-        press(Key.DirectionUp)                       // → Jump to letter (top of the list)
-        focused("Jump to letter")
+        press(Key.DirectionUp)                       // → Recently added: the top of the list, no Jump row
+        press(Key.DirectionUp)
+        rule.onNodeWithText("Jump to letter").assertDoesNotExist()
+        press(Key.DirectionDown)
+        focused("Action")
+        press(Key.DirectionCenter)                   // OK opens the category on its posters, not the bar
+        focused("Zodiac")
+        press(Key.DirectionUp)                       // ▲ → the filter bar
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        focused("All titles")
+        save("01-category-filter-bar")
         press(Key.DirectionCenter)
         rule.waitForIdle()
-        save("02-jump-to-letter")
-        rule.onNodeWithText("K").assertExists()
-        focused("A")
-        // Letters: A B C D F H K / N P S T W → down once, right twice = P.
-        // The dialog is its own window: send the keys to the focused letter there.
-        fun at(t: String, k: Key) { rule.onNodeWithText(t).performKeyInput { pressKey(k) }; rule.waitForIdle() }
-        at("A", Key.DirectionDown); focused("N")
-        at("N", Key.DirectionRight); focused("P")
-        at("P", Key.DirectionRight); focused("S")
+        // The dialog opens on the current choice. Posters show their title's letter, and the bar's pill
+        // says "All titles" too: look only at the focused node in the dialog.
+        val inDialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("letters"))
+        fun dlg(t: String) = rule.waitUntil(3000) { rule.onAllNodes(androidx.compose.ui.test.hasText(t) and isFocused() and inDialog).fetchSemanticsNodes().isNotEmpty() }
+        // The dialog is its own window, after the screen: send keys to its focused node.
+        fun at(t: String, k: Key) { rule.onNode(androidx.compose.ui.test.hasText(t) and isFocused() and inDialog).performKeyInput { pressKey(k) }; rule.waitForIdle() }
+        dlg("All titles")
+        // Letters A–G / H–N / O–U / V–Z #: down 3 rows from All titles and right 4 = S.
+        at("All titles", Key.DirectionDown); dlg("A")
+        at("A", Key.DirectionDown); dlg("H")
+        at("H", Key.DirectionDown); dlg("O")
+        repeat(4) { at(listOf("O", "P", "Q", "R")[it], Key.DirectionRight) }
+        dlg("S")
         at("S", Key.DirectionCenter)
-        focused("Sci-Fi")
-        assertEquals("11", vm.selectedCategory[VodKind.MOVIE])
+        assertEquals('S', vm.viewOf(VodKind.MOVIE, "0").letter)
+        rule.onNodeWithText("Starting with S").assertExists()
+        rule.onNodeWithText("Zodiac").assertDoesNotExist()
+        rule.onNodeWithText("Speed").assertExists()
+        // A–Z keeps the letter.
+        focused("Starting with S")                   // focus stays on the pill
+        press(Key.DirectionLeft)
+        focused("A–Z")
+        press(Key.DirectionCenter)
+        assertEquals(VodView(az = true, letter = 'S'), vm.viewOf(VodKind.MOVIE, "0"))
+        assertTrue(AppGraph.settings.categorySortAz)
+        save("03-starting-with-s-az")
+        press(Key.DirectionDown)
+        focused("Skyfall")
+    }
+
+    @Test fun pastLetterStopsPaging() {
+        fun page(last: String) = com.novabox.tv.data.Page<VodItem>(emptyList(), 100, 1, 10, 10, last)
+        assertTrue(page("Titanic").pastLetter('S', az = true))
+        assertFalse(page("Superman").pastLetter('S', az = true))
+        assertFalse(page("Titanic").pastLetter('S', az = false))
+        assertTrue(page("Avatar").pastLetter('#', az = true))
+        assertFalse(page("2012").pastLetter('#', az = true))
     }
 
     @Test fun newEpisodesCategory() {

@@ -82,6 +82,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val resume = remember(watch, kind) { continueFor(watch.values, kind) }
     // Saved newest first; A–Z when picked above the watchlist (2.1).
     var watchAz by remember { mutableStateOf(AppGraph.settings.watchlistSortAz) }
+    var watchLetter by remember(kind) { mutableStateOf<Char?>(null) }
     val watchlist = remember(saved, kind, watchAz) { saved.filter { it.kind == kind }.let { l -> if (watchAz) l.sortedBy { sortKey(it.name) } else l } }
     val entry = rememberContentEntry { vm.selectedCategory[kind] }
     val cf = remember(kind) { vm.categoryFocus.getOrPut(kind) { CategoryFocus() } }
@@ -93,15 +94,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
     val showNew = kind == VodKind.SERIES && (fresh.isNotEmpty() || cat == NEW_EPISODES)
-    // Jump to letter (2.3): a row at the top of long category lists, reached with ▲ from the first category.
-    val showJump = cats.size > 12
-    val j = if (showJump) 1 else 0
-    var jumping by remember { mutableStateOf(false) }
-    val jumpScope = androidx.compose.runtime.rememberCoroutineScope()
-    if (jumping) LetterDialog(cats.map { letterOf(it.title) }.distinct().sorted(), onPick = { l ->
-        jumping = false
-        cats.firstOrNull { letterOf(it.title) == l }?.let { g -> vm.selectedCategory[kind] = g.id; jumpScope.launch { kotlinx.coroutines.delay(50); cf.focusSelected() } }
-    }, onDismiss = { jumping = false })
+    // Jump to letter moved from the top of the category list into each category's filter bar (2.6).
+    val j = 0
     val newAt = j + (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
     val addedAt = newAt + (if (showNew) 1 else 0)
     val pre = addedAt + 1
@@ -130,7 +124,6 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
             // one sits beside the poster (that changed the category and made the screen jump).
             LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
-                if (showJump) item(key = "__jump") { JumpButton({ jumping = true }, Modifier.fillMaxWidth()) }
                 if (showContinue) item(key = CONTINUE) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
@@ -193,7 +186,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
             if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> if (e.cmd.isBlank() && e.item != null) vm.openDetails(e.item) else onPlay(e.toRequest()) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
             else if (cat == NEW_EPISODES) NewEpisodesGrid(vm, fresh)
-            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz) { watchAz = it; AppGraph.settings.watchlistSortAz = it }
+            else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz, { watchAz = it; AppGraph.settings.watchlistSortAz = it }, watchLetter, { watchLetter = it })
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
     }
@@ -408,7 +401,7 @@ private class WatchlistPlace { val grid = androidx.compose.foundation.lazy.grid.
 private val watchlistPlaces = mutableMapOf<VodKind, WatchlistPlace>()
 
 @Composable
-private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>, az: Boolean = false, onSort: (Boolean) -> Unit = {}) {
+private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>, favs: List<VodItem>, az: Boolean = false, onSort: (Boolean) -> Unit = {}, letter: Char? = null, onLetter: (Char?) -> Unit = {}) {
     val place = watchlistPlaces.getOrPut(kind) { WatchlistPlace() }
     val spot = remember(place) { GridSpot() }
     LaunchedEffect(kind) {
@@ -421,7 +414,8 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
     // After hold-OK removes a title, focus moves to the one that took its place instead of jumping to the tab bar.
     var refocus by remember { mutableStateOf(false) }
     LaunchedEffect(items.size) {
-        if (refocus && items.isNotEmpty()) spot.focus(place.grid, place.lastOpened.coerceAtMost(items.lastIndex))
+        val n = if (letter == null) items.size else items.count { letterOf(it.name) == letter }
+        if (refocus && n > 0) spot.focus(place.grid, place.lastOpened.coerceAtMost(n - 1))
         refocus = false
     }
     if (items.isEmpty()) {
@@ -430,35 +424,30 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
     }
     val watch by AppGraph.watch.entries.collectAsState()
     var removing by remember(kind) { mutableStateOf(false) }
-    // Jump to letter: switches to A–Z, then goes to the first title under that letter.
-    var jumping by remember { mutableStateOf(false) }
-    var jumpTo by remember { mutableStateOf<Char?>(null) }
-    if (jumping) LetterDialog(items.map { letterOf(it.name) }.distinct().sorted(), onPick = { l -> jumping = false; if (!az) onSort(true); jumpTo = l }, onDismiss = { jumping = false })
-    LaunchedEffect(jumpTo, items) {
-        val l = jumpTo ?: return@LaunchedEffect
-        if (!az) return@LaunchedEffect
-        jumpTo = null
-        val i = items.indexOfFirst { letterOf(it.name) == l }
-        if (i >= 0) { place.lastOpened = i; spot.focus(place.grid, i) }
-    }
-    Column {
-        Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SortPills(az, onSort)
+    // Sort and "starts with" on the same bar as every other category (2.6).
+    val shown = remember(items, letter) { applyView(items, VodView(letter = letter)) }
+    val gridReq = remember { FocusRequester() }
+    Column(Modifier.enterPosters(gridReq) { shown.isNotEmpty() }) {
+        CategoryFilterBar(
+            az = az, onSort = onSort, letter = letter, onLetter = onLetter,
+            letters = items.map { letterOf(it.name) }.distinct().sorted(),
+            modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+        ) {
             Spacer(Modifier.width(12.dp))
             RemoveModeButton(removing, { removing = !removing })
-            if (items.size > 10) { Spacer(Modifier.width(12.dp)); JumpButton({ jumping = true }) }
             Spacer(Modifier.width(16.dp))
-            Text(if (removing) "OK on a title takes it off your watchlist." else "", fontSize = 13.sp, color = Palette.muted)
+            Text(if (removing) "OK on a title removes it" else "", fontSize = 13.sp, color = Palette.muted, maxLines = 1)
         }
+        if (shown.isEmpty()) { CenterMessage("Nothing on your watchlist starting with $letter"); return@Column }
         LazyVerticalGrid(
-            modifier = Modifier.gridSpot(spot, place.grid) { place.lastOpened.coerceAtMost(items.lastIndex) },
+            modifier = Modifier.focusRequester(gridReq).gridSpot(spot, place.grid) { place.lastOpened.coerceAtMost(shown.lastIndex) },
             columns = GridCells.Fixed(5),
             state = place.grid,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(8.dp),
         ) {
-            itemsIndexed(items, key = { _, it -> "${it.kind}-${it.id}" }) { index, item ->
+            itemsIndexed(shown, key = { _, it -> "${it.kind}-${it.id}" }) { index, item ->
                 val film = if (kind == VodKind.MOVIE) watch[WatchEntry.filmKey(item)] else null
                 PosterCard(
                     title = item.name,
@@ -477,7 +466,7 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
                     onFocus = { place.lastOpened = index },
                     favorite = favs.any { it.id == item.id && it.kind == item.kind },
                     progress = film?.takeIf { it.inProgress }?.fraction,
-                    modifier = Modifier.spotItem(spot, index == place.lastOpened.coerceAtMost(items.lastIndex).coerceAtLeast(0)),
+                    modifier = Modifier.spotItem(spot, index == place.lastOpened.coerceAtMost(shown.lastIndex).coerceAtLeast(0)),
                     onLongClick = { place.lastOpened = index; refocus = true; AppGraph.watchlist.remove(item); vm.showToast("Removed from your watchlist") },
                 )
             }
@@ -623,49 +612,76 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
     }
 }
 
+/** Titles in [view]'s order, only those under its letter: for lists held here (Recently added, Watchlist). */
+internal fun applyView(items: List<VodItem>, view: VodView): List<VodItem> =
+    items.let { l -> if (view.az) l.sortedBy { sortKey(it.name) } else l }
+        .let { l -> view.letter?.let { c -> l.filter { letterOf(it.name) == c } } ?: l }
+
+/**
+ * Entering the posters' column (OK on the category, ▶) goes to the posters, not the filter bar above
+ * them; with no posters showing, to the bar.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun Modifier.enterPosters(grid: FocusRequester, hasPosters: () -> Boolean): Modifier =
+    this.focusProperties { enter = { if (hasPosters()) grid else FocusRequester.Default } }.focusGroup()
+
 @Composable
 private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>, favs: List<VodItem>) {
-    val list = remember(kind, cat) { vm.list(kind, cat) }
+    // Portal categories are asked for in the order and letter picked on the bar above them (2.6).
+    // Recently added has no bar: the newest titles are the point of it.
+    val filtered = cat != AppViewModel.ADDED
+    val view = if (filtered) vm.viewOf(kind, cat) else VodView()
+    val list = remember(kind, cat, view) { vm.list(kind, cat, view) }
+    val shown = list.items
     val state = list.gridState
     val spot = remember(list) { GridSpot() }
-    LaunchedEffect(kind, cat) {
-        if (list.items.isEmpty()) vm.loadMore(kind, cat)
+    val gridReq = remember { FocusRequester() }
+    LaunchedEffect(kind, cat, view) {
+        if (list.items.isEmpty()) vm.loadMore(kind, cat, view)
         if (vm.restoreFocus) {
             vm.restoreFocus = false
-            if (list.lastOpened >= 0) spot.focus(state, list.lastOpened)
+            if (list.lastOpened >= 0) spot.focus(state, list.lastOpened.coerceAtMost(shown.lastIndex))
         }
     }
-    if (list.items.isEmpty()) {
-        CenterMessage(
-            when {
-                list.loading -> "Loading…"
-                list.error != null -> "Couldn't load: ${list.error}"
-                else -> "Nothing in this category"
-            }
+    Column(Modifier.enterPosters(gridReq) { shown.isNotEmpty() }) {
+        if (filtered) CategoryFilterBar(
+            az = view.az, onSort = { vm.setView(kind, cat, view.copy(az = it)) },
+            letter = view.letter, onLetter = { vm.setView(kind, cat, view.copy(letter = it)) },
+            modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
         )
-        return
-    }
-    LazyVerticalGrid(
-        modifier = Modifier.gridSpot(spot, state) { list.lastOpened.coerceAtMost(list.items.lastIndex) },
-        columns = GridCells.Fixed(5),
-        state = state,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(8.dp),
-    ) {
-        itemsIndexed(list.items, key = { i, it -> "${it.id}-$i" }) { index, item ->
-            if (index >= list.items.size - 12) LaunchedEffect(list.items.size) { vm.loadMore(kind, cat) }
-            PosterCard(
-                title = item.name,
-                poster = item.poster,
-                subtitle = (if (cat == AppViewModel.ADDED) addedLabel(item.added) else null)
-                    ?: listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
-                onClick = { list.lastOpened = index; vm.openDetails(item) },
-                onFocus = { list.lastOpened = index },
-                onWatchlist = saved.any { it.id == item.id && it.kind == item.kind },
-                favorite = favs.any { it.id == item.id && it.kind == item.kind },
-                modifier = Modifier.spotItem(spot, index == list.lastOpened.coerceAtLeast(0)),
+        if (shown.isEmpty()) {
+            CenterMessage(
+                when {
+                    list.loading -> "Loading…"
+                    list.error != null -> "Couldn't load: ${list.error}"
+                    view.letter != null -> "No titles starting with ${view.letter} here"
+                    else -> "Nothing in this category"
+                }
             )
+            return@Column
+        }
+        LazyVerticalGrid(
+            modifier = Modifier.focusRequester(gridReq).gridSpot(spot, state) { list.lastOpened.coerceAtMost(shown.lastIndex) },
+            columns = GridCells.Fixed(5),
+            state = state,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(8.dp),
+        ) {
+            itemsIndexed(shown, key = { i, it -> "${it.id}-$i" }) { index, item ->
+                if (index >= shown.size - 12) LaunchedEffect(shown.size) { vm.loadMore(kind, cat, view) }
+                PosterCard(
+                    title = item.name,
+                    poster = item.poster,
+                    subtitle = (if (cat == AppViewModel.ADDED) addedLabel(item.added) else null)
+                        ?: listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
+                    onClick = { list.lastOpened = index; vm.openDetails(item) },
+                    onFocus = { list.lastOpened = index },
+                    onWatchlist = saved.any { it.id == item.id && it.kind == item.kind },
+                    favorite = favs.any { it.id == item.id && it.kind == item.kind },
+                    modifier = Modifier.spotItem(spot, index == list.lastOpened.coerceAtMost(shown.lastIndex).coerceAtLeast(0)),
+                )
+            }
         }
     }
 }

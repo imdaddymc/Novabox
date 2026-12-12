@@ -41,6 +41,20 @@ enum class HomeTab(val label: String) { LIVE("TV Guide"), MOVIES("Movies"), SERI
 /** Tabs Lodestar can open on (Settings → Open on). */
 val START_TABS = listOf(HomeTab.LIVE, HomeTab.MOVIES, HomeTab.SERIES, HomeTab.FAVORITES, HomeTab.FREE_TV, HomeTab.SEARCH)
 
+/** How a category's posters are shown (2.6): A–Z instead of newest first, and/or one letter only. */
+data class VodView(val az: Boolean = false, val letter: Char? = null) {
+    val suffix get() = (if (az) "/az" else "") + (letter?.let { "/$it" } ?: "")
+}
+
+/**
+ * With a letter picked and the portal in name order, a page whose last title files after that
+ * letter means there are no more to come (for portals that ignore the "starts with" filter).
+ */
+internal fun com.novabox.tv.data.Page<VodItem>.pastLetter(letter: Char?, az: Boolean): Boolean {
+    if (letter == null || !az) return false
+    return lastName?.let { letterOf(it) }?.let { l -> if (letter == '#') l != '#' else l != '#' && l > letter } ?: false
+}
+
 /** Paged list of movies or series for one category. */
 class VodList {
     val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
@@ -385,25 +399,44 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { ListCache.save(p.id, l) }
     }
 
-    fun list(kind: VodKind, cat: String): VodList = lists.getOrPut("$kind/$cat") { VodList() }
+    /**
+     * A category's list as sorted and filtered by the bar above its posters (2.6): A–Z and/or only
+     * titles starting with one letter. Each view is its own list, so switching back keeps your place.
+     */
+    fun list(kind: VodKind, cat: String, view: VodView = VodView()): VodList = lists.getOrPut("$kind/$cat" + view.suffix) { VodList() }
 
-    fun loadMore(kind: VodKind, cat: String) {
-        val l = list(kind, cat)
+    /** Sort and letter per category ("kind/cat"); sort starts from the last one picked. */
+    val vodViews = mutableStateMapOf<String, VodView>()
+    fun viewOf(kind: VodKind, cat: String): VodView = vodViews["$kind/$cat"] ?: VodView(az = AppGraph.settings.categorySortAz)
+    fun setView(kind: VodKind, cat: String, v: VodView) {
+        vodViews["$kind/$cat"] = v
+        AppGraph.settings.categorySortAz = v.az
+    }
+
+    fun loadMore(kind: VodKind, cat: String, view: VodView = VodView()) {
+        val l = list(kind, cat, view)
         if (l.loading || !l.hasMore) return
         l.loading = true
         if (cat == ADDED) { loadRecentlyAdded(kind, l); return }
+        val letter = view.letter
         viewModelScope.launch {
             try {
-                // A page can come back empty once shows are left out of Movies: keep going (up to 5 pages).
-                var page = client!!.vodPage(kind, cat, l.page + 1)
+                suspend fun fetch(n: Int) = client!!.vodPage(kind, cat, n, az = view.az, letter = letter).let { p ->
+                    // Portals that ignore the "starts with" filter: keep only that letter's titles here.
+                    if (letter == null) p else p.copy(items = p.items.filter { letterOf(it.name) == letter })
+                }
+                // A page can come back empty once shows are left out of Movies, or titles under other
+                // letters are left out: keep going (up to 5 pages, 30 with a letter picked).
+                var page = fetch(l.page + 1)
                 var skipped = 0
-                while (page.items.isEmpty() && page.fetched > 0 && page.hasMore && skipped < 5) {
+                val maxSkip = if (letter != null) 30 else 5
+                while (page.items.isEmpty() && page.fetched > 0 && page.hasMore && skipped < maxSkip && !page.pastLetter(letter, view.az)) {
                     skipped++
-                    page = client!!.vodPage(kind, cat, page.page + 1)
+                    page = fetch(page.page + 1)
                 }
                 l.items.addAll(page.items)
                 l.page = page.page
-                l.hasMore = page.hasMore && page.fetched > 0
+                l.hasMore = page.hasMore && page.fetched > 0 && !page.pastLetter(letter, view.az)
                 l.error = null
             } catch (e: Exception) {
                 l.error = e.message

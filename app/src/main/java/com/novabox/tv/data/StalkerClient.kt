@@ -336,22 +336,25 @@ class StalkerClient(val profile: Profile) {
      * One page of a category. Films and shows are kept apart: shows a portal lists under Movies are
      * left out of the Movies tab (unless [keepShows]) and appear in the Series tab through their category.
      */
-    suspend fun vodPage(kind: VodKind, categoryId: String, page: Int, search: String = "", keepShows: Boolean = false): Page<VodItem> {
+    suspend fun vodPage(kind: VodKind, categoryId: String, page: Int, search: String = "", keepShows: Boolean = false, az: Boolean = false, letter: Char? = null): Page<VodItem> {
         val fromVod = categoryId.startsWith(VOD_PREFIX)
         val cat = categoryId.removePrefix(VOD_PREFIX)
         val params = mutableMapOf(
             "type" to if (fromVod) "vod" else type(kind), "action" to "get_ordered_list", "category" to cat.ifBlank { "*" },
-            "genre" to "*", "sortby" to "added", "hd" to "0", "fav" to "0", "p" to "$page",
+            "genre" to "*", "sortby" to if (az) "name" else "added", "hd" to "0", "fav" to "0", "p" to "$page",
         )
         if (search.isNotBlank()) params["search"] = search
+        // Ministra's own "starts with" filter (2.6). Portals that ignore it are filtered on our side.
+        if (letter != null && letter in 'A'..'Z') params["abc"] = "$letter"
         val js = call(params).optJSONObject("js") ?: return Page(emptyList(), 0, page, 0)
         val a = js.optJSONArray("data") ?: JSONArray()
         var items = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { parseVod(it, if (fromVod) VodKind.MOVIE else kind, categoryId) } }
         if (fromVod) items = items.map { it.copy(kind = VodKind.SERIES, source = VodKind.MOVIE) }
         val pageSize = js.optInt("max_page_items", items.size)
         val fetched = items.size
+        val lastName = items.lastOrNull()?.name
         if (kind == VodKind.MOVIE && !keepShows) items = items.filter { it.kind == VodKind.MOVIE }
-        return Page(items, js.optInt("total_items"), page, pageSize, fetched)
+        return Page(items, js.optInt("total_items"), page, pageSize, fetched, lastName)
     }
 
     private fun parseVod(o: JSONObject, kind: VodKind, cat: String): VodItem {

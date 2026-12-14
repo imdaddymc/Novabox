@@ -436,6 +436,9 @@ class PlayerActivity : ComponentActivity() {
         // Left by the viewer (Back, Exit, the end of a film): nothing to reopen at the next start,
         // unless the channel goes on playing behind the Live tab.
         if (isFinishing && !handedOff) com.novabox.tv.data.LastWatched.clear(this)
+        // Saved before the screen underneath comes back, so a show's page opened from Continue watching
+        // lands on the episode just watched (onStop runs only after that page has resumed).
+        if (isFinishing) saveProgress()
     }
     /** Hears episodes' intros and credits (see [SkipTap]). */
     private val skipTap = SkipTap()
@@ -819,9 +822,11 @@ class PlayerActivity : ComponentActivity() {
             status = "This video couldn't play: ${streamProblem(it)} (${detailed(code)}). Press Back to return."
         }
 
-        fun poke() { controls = true; hideAt = System.currentTimeMillis() + 5000 }
         // ◀ ▶ with the controls hidden open them on the timeline and start scrubbing that way (2.6.2).
         var scrubStart by remember { mutableStateOf(0) }
+        // Every other way of showing the controls (play/pause keys, closing the audio/subtitle panel…) must not
+        // repeat the last ◀ ▶ opening step: that jumped the video 10 s on its own.
+        fun poke(scrub: Int = 0) { scrubStart = scrub; controls = true; hideAt = System.currentTimeMillis() + 5000 }
         fun seek(deltaMs: Long) {
             val max = if (duration > 0) duration else Long.MAX_VALUE
             player.seekTo((player.currentPosition + deltaMs).coerceIn(0, max))
@@ -859,8 +864,8 @@ class PlayerActivity : ComponentActivity() {
                     }
                     if (e.type != KeyEventType.KeyDown || controls || panel != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
-                        Key.DirectionLeft -> { scrubStart = -1; poke(); true }
-                        Key.DirectionRight -> { scrubStart = 1; poke(); true }
+                        Key.DirectionLeft -> { poke(scrub = -1); true }
+                        Key.DirectionRight -> { poke(scrub = 1); true }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { scrubStart = 0; okDown = true; true }
                         Key.DirectionUp, Key.DirectionDown, Key.Menu -> { scrubStart = 0; poke(); true }
                         else -> false

@@ -187,7 +187,7 @@ class StalkerClient(val profile: Profile) {
 
     // ---------------------------------------------------------------- transport
 
-    private fun rawCall(params: Map<String, String>): JSONObject {
+    private fun rawCall(params: Map<String, String>, job: kotlinx.coroutines.Job? = null): JSONObject {
         val url = endpoint.toHttpUrlOrNull()?.newBuilder()?.apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
             addQueryParameter("JsHttpRequest", "1-xml")
@@ -200,7 +200,11 @@ class StalkerClient(val profile: Profile) {
             .header("Accept", "*/*")
             .apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
             .build()
-        http.newCall(req).execute().use { resp ->
+        // A cancelled caller (a guide row's 20 s limit, a scrolled-past channel) aborts the request instead of
+        // waiting out OkHttp's own 40 s read timeout on a blocked IO thread.
+        val httpCall = http.newCall(req)
+        val cancel = job?.invokeOnCompletion { if (it != null) httpCall.cancel() }
+        try { httpCall.execute() } finally { cancel?.dispose() }.use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.code == 401 || body.contains("Authorization failed", ignoreCase = true)) throw AuthExpired()
             if (!resp.isSuccessful) throw PortalHttpException(resp.code)
@@ -217,14 +221,15 @@ class StalkerClient(val profile: Profile) {
 
     /** Calls the portal, logging in again once if the session expired. */
     private suspend fun call(params: Map<String, String>): JSONObject = withContext(Dispatchers.IO) {
+        val job = coroutineContext[kotlinx.coroutines.Job]
         if (!loggedIn) login()
         try {
-            rawCall(params)
+            rawCall(params, job)
         } catch (e: AuthExpired) {
             loggedIn = false
             token = ""
             login()
-            rawCall(params)
+            rawCall(params, job)
         }
     }
 

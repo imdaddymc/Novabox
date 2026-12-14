@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.rememberCoroutineScope
@@ -744,6 +745,8 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     val targetFocus = remember { FocusRequester() }
     var targetEp by remember(item.id) { mutableStateOf<Int?>(null) }
     var resumes by remember { mutableIntStateOf(0) }
+    // Bumped when the season is picked from outside the row (back from the player), to scroll it into view.
+    var revealSeason by remember { mutableIntStateOf(0) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
@@ -756,6 +759,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
         val (si, ep) = lastEpisodeSpot(currentWatch.values, item, vm.seasons) ?: return@LaunchedEffect
         pickedSeason = si
         targetEp = ep
+        revealSeason++
         androidx.compose.runtime.withFrameNanos { }
         // The episode row is the page's last item but the spacer.
         runCatching { pageList.scrollToItem((pageList.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)) }
@@ -860,8 +864,12 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             // ▼ from the buttons lands on the season shown, not on the order button (◀ reaches it).
                             val selectedPill = remember { FocusRequester() }
                             val selectedKey = vm.seasons.getOrNull(seasonIdx)?.id
-                            // A season picked from outside the row (back from the player) is scrolled into view.
-                            LaunchedEffect(selectedKey, order) {
+                            // A season picked from outside the row (back from the player) is scrolled into view. Only
+                            // then, and once the row is laid out: scrolling on every open pushed the season order
+                            // button off screen (nothing counts as visible before the first layout).
+                            LaunchedEffect(revealSeason) {
+                                if (revealSeason == 0) return@LaunchedEffect
+                                androidx.compose.runtime.snapshotFlow { seasonRow.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
                                 if (selectedKey != null && seasonRow.layoutInfo.visibleItemsInfo.none { it.key == selectedKey }) {
                                     runCatching { seasonRow.scrollToItem(order.indexOf(seasonIdx) + 1) }
                                 }

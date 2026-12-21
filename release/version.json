@@ -1,7 +1,7 @@
 {
-  "versionCode": 59,
-  "versionName": "2.6.5",
-  "notes": "Lodestar 2.6.5: start an episode from Continue watching and Back takes you to its show page on that episode, so you can pick another; Back again returns to Continue watching. In the film and episode player, ◀ ▶ now scrub the timeline.",
+  "versionCode": 60,
+  "versionName": "2.6.6",
+  "notes": "Lodestar 2.6.6: fixes from a debugging pass. The video no longer jumps 10 s when the controls reopen; the season order button shows when a show page opens; Back from Continue watching lands on the episode just watched; TV guide rows stop waiting much sooner when the provider is slow.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

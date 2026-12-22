@@ -12,6 +12,8 @@ sealed interface Notice {
     data class FilmFinished(val item: VodItem) : Notice
     /** [first] is the earliest new episode; [count] how many appeared. */
     data class NewEpisodes(val show: VodItem, val season: Season, val first: Int, val count: Int) : Notice
+    /** The provider plan runs out at [end], within a week (2.7). */
+    data class PlanEnding(val profileId: String, val end: Long) : Notice
 }
 
 object Notices {

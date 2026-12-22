@@ -206,6 +206,10 @@ class SettingsStore(context: Context) {
     var livePreview: Boolean
         get() = prefs.getBoolean("livePreview", true)
         set(v) { prefs.edit().putBoolean("livePreview", v).apply() }
+    /** Continue watching on the TV's own home screen (2.7, see HomeRow). */
+    var homeRow: Boolean
+        get() = prefs.getBoolean("homeRow", true)
+        set(v) { prefs.edit().putBoolean("homeRow", v).apply() }
     /** Skip intro and Up next at the credits, learned by ear (see SkipPrints). */
     var skipIntros: Boolean
         get() = prefs.getBoolean("skipIntros", true)

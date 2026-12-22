@@ -1,7 +1,7 @@
 {
-  "versionCode": 60,
-  "versionName": "2.6.6",
-  "notes": "Lodestar 2.6.6: fixes from a debugging pass. The video no longer jumps 10 s when the controls reopen; the season order button shows when a show page opens; Back from Continue watching lands on the episode just watched; TV guide rows stop waiting much sooner when the provider is slow.",
+  "versionCode": 61,
+  "versionName": "2.7.0",
+  "notes": "Lodestar 2.7.0: unfinished films and episodes also show in Continue watching on the TV home screen (on TVs whose launcher allows it), and a small card tells you a week before your provider plan ends.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

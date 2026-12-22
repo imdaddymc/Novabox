@@ -186,4 +186,20 @@ class LookShotsTest {
         rule.setContent { NovaTheme { ScreenBackground { Box { HomeScreen(vm, {}, {}); ReminderPopup(true, {}) } } } }
         save("12-reminder-popup")
     }
+
+    @Test fun m_planEnding() {
+        if (!on) return
+        val vm = vm(); vm.tab = HomeTab.MOVIES; movies(vm, VodKind.MOVIE)
+        com.novabox.tv.data.Notices.clear()
+        com.novabox.tv.data.Notices.post(com.novabox.tv.data.Notice.PlanEnding("shot", System.currentTimeMillis() + 7 * 86_400_000L))
+        rule.setContent { NovaTheme { ScreenBackground { Box { HomeScreen(vm, {}, {}); NoticeCard(vm, true) {} } } } }
+        save("21-plan-ending")
+    }
+
+    @Test fun n_accountEnd() {
+        if (!on) return
+        val vm = vm(); vm.tab = HomeTab.SETTINGS
+        vm.account = com.novabox.tv.data.AccountInfo(listOf("MAC" to "00:1A:79:00:00:00"), System.currentTimeMillis() + 14 * 86_400_000L)
+        home(vm, "22-settings-plan-ends")
+    }
 }

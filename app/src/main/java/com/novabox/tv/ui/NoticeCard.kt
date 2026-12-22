@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
@@ -44,6 +46,8 @@ import kotlinx.coroutines.delay
 
 /** How long a card stays up when nothing is pressed. */
 const val NOTICE_MS = 7_000L
+/** The plan warning comes up only a few times, so it stays longer. */
+const val PLAN_NOTICE_MS = 15_000L
 
 /**
  * One card at a time in the top-right corner: a new episode of a followed show, or a watchlist film
@@ -69,7 +73,8 @@ fun NoticeCard(vm: AppViewModel, visible: Boolean, onPlay: (PlayRequest) -> Unit
                 if (notice == null) return@LaunchedEffect
                 delay(150)
                 runCatching { first.requestFocus() }
-                delay(NOTICE_MS)
+                if (n is Notice.PlanEnding) com.novabox.tv.data.PlanEnd.shown(AppGraph.appContext, n)
+                delay(if (n is Notice.PlanEnding) PLAN_NOTICE_MS else NOTICE_MS)
                 close(n)
             }
             Row(
@@ -80,8 +85,10 @@ fun NoticeCard(vm: AppViewModel, visible: Boolean, onPlay: (PlayRequest) -> Unit
                 val (item, title, line) = when (n) {
                     is Notice.NewEpisodes -> Triple(n.show, if (n.count > 1) "${n.count} new episodes" else "New episode", "${n.show.name} · ${shortSeasonEp(n.season.name, n.first)}")
                     is Notice.FilmFinished -> Triple(n.item, "Finished", "${n.item.name} is off your watchlist")
+                    is Notice.PlanEnding -> Triple(null, "Plan ending soon", planEndingLine(n.end))
                 }
-                Box(Modifier.width(72.dp).clip(RoundedCornerShape(10.dp)).background(Palette.card).aspectPoster(), contentAlignment = Alignment.Center) {
+                if (item == null) androidx.tv.material3.Icon(Icons.Filled.DateRange, null, Modifier.padding(horizontal = 12.dp).size(40.dp), tint = Palette.teal)
+                else Box(Modifier.width(72.dp).clip(RoundedCornerShape(10.dp)).background(Palette.card).aspectPoster(), contentAlignment = Alignment.Center) {
                     Text(item.name.take(1), fontSize = 26.sp, color = Palette.muted)
                     if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
@@ -101,14 +108,24 @@ fun NoticeCard(vm: AppViewModel, visible: Boolean, onPlay: (PlayRequest) -> Unit
                                 AppGraph.favorites.toggle(n.item)
                                 vm.showToast("Added to favourites")
                             }, Modifier.focusRequester(first), icon = Icons.Filled.FavoriteBorder, primary = true)
+                            is Notice.PlanEnding -> {}
                         }
+                        if (n is Notice.PlanEnding) NovaButton("OK", { close(n) }, Modifier.focusRequester(first), primary = true)
                         val alone = n is Notice.FilmFinished && AppGraph.favorites.isFavorite(n.item)
-                        NovaButton("Dismiss", { close(n) }, if (alone) Modifier.focusRequester(first) else Modifier)
+                        if (n !is Notice.PlanEnding) NovaButton("Dismiss", { close(n) }, if (alone) Modifier.focusRequester(first) else Modifier)
                     }
                 }
             }
         }
     }
+}
+
+/** "Your TV plan ends in 5 days, on Jan 5". */
+internal fun planEndingLine(end: Long, now: Long = System.currentTimeMillis()): String {
+    // Within a week, so the year goes without saying.
+    val locale = java.util.Locale.getDefault()
+    val date = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale).format(java.util.Date(end))
+    return "Your TV plan ends ${com.novabox.tv.data.PlanEnd.inWords(com.novabox.tv.data.PlanEnd.daysLeft(end, now))}, on $date"
 }
 
 /** "Season 2" + 9 → "S2 · E9"; other season names are kept. */

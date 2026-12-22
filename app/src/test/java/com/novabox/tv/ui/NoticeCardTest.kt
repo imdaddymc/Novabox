@@ -102,4 +102,20 @@ class NoticeCardTest {
         assertTrue(AppGraph.favorites.isFavorite(film))
         assertTrue(Notices.queue.value.isEmpty())
     }
+
+    @Test fun planWarningShowsDateAndCloses() {
+        val end = System.currentTimeMillis() + 5 * 86_400_000L
+        val n = Notice.PlanEnding("t", end)
+        Notices.post(n)
+        show()
+        rule.onNodeWithText("PLAN ENDING SOON").assertExists()
+        rule.onNodeWithText(planEndingLine(end)).assertExists()
+        assertTrue(planEndingLine(end).contains("in 5 days, on "))
+        rule.onNode(isFocused()).assertTextContains("OK")
+        press(Key.DirectionCenter)
+        assertTrue(Notices.queue.value.isEmpty())
+        // Seen, so not posted again for this step.
+        com.novabox.tv.data.PlanEnd.check(AppGraph.appContext, "t", end)
+        assertTrue(Notices.queue.value.isEmpty())
+    }
 }

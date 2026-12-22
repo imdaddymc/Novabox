@@ -57,6 +57,8 @@ class StalkerClient(val profile: Profile) {
     @Volatile private var token: String = ""
     private val loginMutex = Mutex()
     var loggedIn = false
+    /** The plan's end date from the login answer, for portals whose account page leaves it out. */
+    @Volatile private var profileEnd: Long? = null
     // The endpoint that worked last: a login after the session expired goes straight back to it
     // instead of sweeping every possible address (each sweep is several requests to the provider).
     @Volatile private var knownEndpoint: String? = null
@@ -167,6 +169,7 @@ class StalkerClient(val profile: Profile) {
             )
         )
         val js = r.optJSONObject("js")
+        profileEnd = PlanEnd.find(js)
         // Some portals ask for a login + password on top of the MAC.
         if (profile.login.isNotBlank() && (js == null || js.optInt("status", 0) == 2 || js.optString("id").isEmpty())) {
             val a = rawCall(
@@ -243,7 +246,7 @@ class StalkerClient(val profile: Profile) {
             val v = js.optString(k)
             if (v.isNotBlank() && v != "null") fields += k.replace('_', ' ').replaceFirstChar { it.uppercase() } to v
         }
-        return AccountInfo(fields)
+        return AccountInfo(fields, PlanEnd.find(js) ?: profileEnd)
     }
 
     suspend fun keepAlive() {

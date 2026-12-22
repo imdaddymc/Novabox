@@ -98,7 +98,7 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionTitle("ACCOUNT")
             val acc = vm.account
             if (acc == null) Text("No account details from this portal", color = Palette.muted, fontSize = 14.sp)
-            else acc.fields.take(10).forEach { (k, v) ->
+            else (listOf("Plan ends" to planEndLine(acc.endsAt)) + acc.fields.take(10)).forEach { (k, v) ->
                 Row(Modifier.padding(vertical = 4.dp)) {
                     Text(k, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.width(140.dp))
                     Text(v, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -232,6 +232,16 @@ private fun PictureSection() {
     }, icon = Icons.Filled.Check)
     Text("The tab Lodestar shows when it starts. Press OK to go through them. If you were watching something when Lodestar closed, it still reopens that first.",
         fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+    // Android 8 and up have the home-screen list this uses.
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var homeRow by remember { mutableStateOf(st.homeRow) }
+        NovaButton("Show on TV home screen: ${if (homeRow) "On" else "Off"}", {
+            homeRow = !homeRow; st.homeRow = homeRow; com.novabox.tv.data.HomeRow.refresh(ctx)
+        }, icon = if (homeRow) Icons.Filled.Check else Icons.Filled.Close)
+        Text("Puts your unfinished films and episodes in the Continue watching row on the TV's own home screen. Some TVs only show the big streaming services in that row.",
+            fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+    }
     SectionTitle("PICTURE AND PLAYBACK")
     @Composable fun toggle(label: String, on: Boolean, note: String, flip: () -> Unit) {
         NovaButton("$label: ${if (on) "On" else "Off"}", flip, icon = if (on) Icons.Filled.Check else Icons.Filled.Close)
@@ -260,6 +270,13 @@ private fun PictureSection() {
     toggle("Live preview", preview, "A small, silent picture of the channel you're on in the Live TV list. Turn it off if your provider allows only one stream at a time and the full player struggles to start.") {
         preview = !preview; st.livePreview = preview
     }
+}
+
+/** "Jan 5, 2027 (in 14 days)" for Settings → Account. */
+internal fun planEndLine(endsAt: Long?, now: Long = System.currentTimeMillis()): String {
+    if (endsAt == null) return "Your provider doesn't say"
+    val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(endsAt))
+    return "$date (${com.novabox.tv.data.PlanEnd.inWords(com.novabox.tv.data.PlanEnd.daysLeft(endsAt, now))})"
 }
 
 @Composable

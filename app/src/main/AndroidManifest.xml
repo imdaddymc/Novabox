@@ -10,6 +10,10 @@
     <!-- Android 14+: lets NovaBox update itself without the confirm screen once it installed the current version -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Continue watching on the TV's own home screen (HomeRow). -->
+    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -55,6 +59,19 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.NovaBox.Player" />
+
+        <!-- Opened by a Continue watching card on the TV's home screen; passes the title on to MainActivity. -->
+        <activity
+            android:name=".ui.ResumeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="lodestar" android:host="resume" />
+            </intent-filter>
+        </activity>
 
         <receiver android:name=".data.UpdateInstallReceiver" android:exported="false" />
         <receiver android:name=".data.UpdateBootReceiver" android:exported="true">

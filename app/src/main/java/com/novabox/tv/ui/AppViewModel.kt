@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
@@ -174,7 +175,7 @@ class AppViewModel : ViewModel() {
         selectedGenre = null; selectedCategory.clear()
         connectJob?.cancel()
         keepAliveJob?.cancel()
-        episodeJob?.cancel(); com.novabox.tv.data.Notices.clear()
+        episodeJob?.cancel(); planJob?.cancel(); com.novabox.tv.data.Notices.clear()
         searchJob?.cancel(); searching = false
         searchQuery = ""; searchChannels = emptyList(); searchMovies = emptyList(); searchSeries = emptyList()
         val c = StalkerClient(p)
@@ -221,6 +222,7 @@ class AppViewModel : ViewModel() {
                 }
                 startKeepAlive()
                 startEpisodeChecks(c, p.id)
+                startPlanChecks(c, p.id)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -249,6 +251,42 @@ class AppViewModel : ViewModel() {
                 delay(3 * 60 * 60 * 1000L)
             }
         }
+    }
+
+    private var planJob: Job? = null
+
+    /** Asks the portal when the plan ends, shortly after connecting and then twice a day; a card warns a week ahead (2.7). */
+    private fun startPlanChecks(c: StalkerClient, profileId: String) {
+        planJob?.cancel()
+        planJob = viewModelScope.launch {
+            delay(8_000)
+            while (isActive) {
+                val info = runCatching { c.accountInfo() }.getOrNull()
+                if (info != null) {
+                    account = info
+                    info.endsAt?.let { com.novabox.tv.data.PlanEnd.check(AppGraph.appContext, profileId, it) }
+                }
+                delay(12 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
+    /**
+     * A Continue watching card was picked on the TV's home screen (2.7): switches to its profile if
+     * needed, waits for the home screen, and returns the title to play. Null when it can't be played.
+     */
+    suspend fun openPick(pick: com.novabox.tv.data.HomeRow.Pick): com.novabox.tv.data.WatchEntry? {
+        if (pick.profileId != activeProfile?.id) {
+            val p = AppGraph.profiles.profiles.value.firstOrNull { it.id == pick.profileId }
+            if (p == null) { showToast("That title's portal profile isn't on this TV any more"); return null }
+            connect(p)
+        }
+        // Whatever page was open when Lodestar was left makes way.
+        while (backStack.size > 1) pop()
+        withTimeoutOrNull(30_000) { androidx.compose.runtime.snapshotFlow { route }.first { it == Route.Home } } ?: return null
+        val e = AppGraph.watch.get(pick.key)
+        if (e == null) showToast("That title isn't in Continue watching any more")
+        return e
     }
 
     /** Bumped when a corner card closes, so the screen underneath takes focus back. */

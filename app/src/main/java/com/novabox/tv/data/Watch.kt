@@ -60,7 +60,8 @@ data class WatchEntry(
 
 class WatchStore(context: Context) {
     private val prefs = context.getSharedPreferences("watch", Context.MODE_PRIVATE)
-    private var profileId = ""
+    var profileId = ""
+        private set
     private val _entries = MutableStateFlow<Map<String, WatchEntry>>(emptyMap())
     val entries: StateFlow<Map<String, WatchEntry>> = _entries
 

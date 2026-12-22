@@ -57,6 +57,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); resumed = true; AppGraph.sync.onAppResumed() }
     override fun onPause() { resumed = false; super.onPause() }
+    override fun onStop() { super.onStop(); com.novabox.tv.data.HomeRow.refresh(this) }
+
+    /** A Continue watching card picked on the TV's home screen, waiting to be played (2.7). */
+    private var homePick by androidx.compose.runtime.mutableStateOf<com.novabox.tv.data.HomeRow.Pick?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        com.novabox.tv.data.HomeRow.pick(intent)?.let { homePick = it }
+    }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         if (splashIntro) true else super.dispatchKeyEvent(event)
@@ -65,7 +74,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Not again when the TV recreates the activity (e.g. a resolution change).
         if (savedInstanceState != null) splashIntro = false
-        else resumeAtStart = com.novabox.tv.data.LastWatched.load(this)
+        else {
+            homePick = com.novabox.tv.data.HomeRow.pick(intent)
+            // A title picked on the home screen wins over what was playing last.
+            if (homePick == null) resumeAtStart = com.novabox.tv.data.LastWatched.load(this)
+        }
         AppGraph.init(this)
         vm.start()
         setContent {
@@ -82,6 +95,15 @@ class MainActivity : ComponentActivity() {
                     Toast(vm)
                     // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
                     LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }
+                    homePick?.let { p ->
+                        LaunchedEffect(p) {
+                            resumeAtStart = null
+                            if (splashIntro) delay(SPLASH_MS)
+                            val e = vm.openPick(p)
+                            if (e != null) openContinue(vm, e, ::play)
+                            homePick = null
+                        }
+                    }
                     // Starting again: back to what was playing when the app closed (2.0.2).
                     if (resumeAtStart != null) LaunchedEffect(Unit) {
                         val saved = resumeAtStart ?: return@LaunchedEffect
@@ -95,7 +117,7 @@ class MainActivity : ComponentActivity() {
                             kotlinx.coroutines.withTimeoutOrNull(20_000) { androidx.compose.runtime.snapshotFlow { vm.channels }.first { it.isNotEmpty() } }
                         }
                         val req = vm.resumeRequest(saved, com.novabox.tv.data.AppGraph.profiles.activeId, vm.channels) ?: return@LaunchedEffect
-                        if (home == Route.Home && vm.route == Route.Home) {
+                        if (home == Route.Home && vm.route == Route.Home && homePick == null) {
                             vm.showToast("Picking up where you left off")
                             play(req)
                         }

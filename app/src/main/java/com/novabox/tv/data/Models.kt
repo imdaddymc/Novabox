@@ -172,4 +172,5 @@ data class Page<T>(val items: List<T>, val totalItems: Int, val page: Int, val p
     val hasMore get() = pageSize > 0 && page * pageSize < totalItems
 }
 
-data class AccountInfo(val fields: List<Pair<String, String>>)
+/** [endsAt]: when the plan runs out, if the portal says (see [PlanEnd]). */
+data class AccountInfo(val fields: List<Pair<String, String>>, val endsAt: Long? = null)

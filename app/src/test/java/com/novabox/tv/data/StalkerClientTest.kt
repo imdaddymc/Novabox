@@ -100,6 +100,7 @@ class StalkerClientTest {
 
         val acc = c.accountInfo()
         assertTrue(acc.fields.any { it.second == "2027-01-01" })
+        assertEquals(PlanEnd.parse("2027-01-01"), acc.endsAt)
     }
 
     @Test fun reLoginsWhenTokenExpires() = runTest {

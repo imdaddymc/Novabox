@@ -25,6 +25,8 @@ the red, green, yellow or blue buttons.
 - **Recently added** at the top of the Movies and Series categories: the newest titles on the whole portal, newest first, with the date each was added
 - **Recent channels** category (hold OK on a channel, or use **Remove from Recent**, to take it off), and **Back to …** in the live menu (or the remote's last-channel key) to jump to the previous channel
 - **Continue watching**: films and episodes pick up where you stopped (saved on the TV, no extra data). Hold OK on a title to remove it from the list. Watched episodes get a ✓ and the show offers the next one
+- **Continue watching on the TV's home screen**: unfinished films and episodes also go in the row on the TV's own home screen, and picking one there starts it where you stopped. Settings → Starting up turns it off. The TV's launcher decides which apps it shows in that row: some Google TV versions list only the big streaming services
+- **Plan ending soon**: when your provider sends the date your plan ends, a small card tells you a week before, and again at 3 days, 1 day and on the last day. Settings → Account shows the date
 - **Long shows**: every episode is listed, even for daily shows with hundreds of episodes. Long seasons open near the episode you last watched, or at the newest ones
 - **Episode lengths** on each episode button: the portal's length when it sends one, else the length once played, else the show's usual length (marked ~). Debrid episodes show it once played
 - **Autoplay**: when a portal episode ends, the next one (or the next season's first) starts after a 10-second "Up next". Press Cancel to stop

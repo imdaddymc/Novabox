@@ -491,6 +491,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
+        com.novabox.tv.data.HomeRow.refresh(this)
         if (::player.isInitialized && !handedOff) player.pause()
     }
 

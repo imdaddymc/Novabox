@@ -251,7 +251,7 @@ fun SearchScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                         }
                     }
                     Spacer(Modifier.width(14.dp))
-                    VoiceSearchButton(vm)
+                    VoiceSearchButton(vm, "Say a channel, film or show") { vm.search(it) }
                 }
                 Spacer(Modifier.padding(6.dp))
                 when {
@@ -310,16 +310,16 @@ fun TextInputDialog(
  * Google one on Google TV), so Lodestar never hears the microphone itself.
  */
 @Composable
-private fun VoiceSearchButton(vm: AppViewModel) {
+internal fun VoiceSearchButton(vm: AppViewModel, prompt: String, onHeard: (String) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         val heard = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-        if (!heard.isNullOrBlank()) vm.search(heard)
+        if (!heard.isNullOrBlank()) onHeard(heard)
     }
     NovaButton("Voice", {
         val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a channel, film or show")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, prompt)
         if (i.resolveActivity(ctx.packageManager) != null) runCatching { launcher.launch(i) }.onFailure { vm.showToast("Voice search isn't available on this TV") }
         else vm.showToast("Voice search isn't available on this TV")
     }, icon = Icons.Filled.Mic)

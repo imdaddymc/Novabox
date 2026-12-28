@@ -109,10 +109,10 @@ class UxPackTest {
         rule.waitForIdle()
         press(Key.DirectionRight)                    // → Action
         focused("Action")
-        press(Key.DirectionUp)                       // → Recently added: the top of the list, no Jump row
-        press(Key.DirectionUp)
+        press(Key.DirectionUp); focused("Recently added")
+        press(Key.DirectionUp); focused("Search movies")   // the top of the list (2.8), no Jump row
         rule.onNodeWithText("Jump to letter").assertDoesNotExist()
-        press(Key.DirectionDown)
+        press(Key.DirectionDown); press(Key.DirectionDown)
         focused("Action")
         press(Key.DirectionCenter)                   // OK opens the category on its posters, not the bar
         focused("Zodiac")

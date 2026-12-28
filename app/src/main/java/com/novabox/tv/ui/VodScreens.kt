@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -105,14 +106,24 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val showContinue = resume.isNotEmpty() || cat == CONTINUE
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
     val showNew = kind == VodKind.SERIES && (fresh.isNotEmpty() || cat == NEW_EPISODES)
-    // Jump to letter moved from the top of the category list into each category's filter bar (2.6).
-    val j = 0
+    // Search in this section only (2.8) is the first row; everything else follows it.
+    val j = if (cats.isNotEmpty()) 1 else 0
+    var typing by remember(kind) { mutableStateOf(false) }
+    // Set when a search is submitted: focus goes to its first result once there is one.
+    var toResults by remember(kind) { mutableStateOf(false) }
+    LaunchedEffect(cat) { if (cat != AppViewModel.SEARCH) toResults = false }
+    if (typing) TextInputDialog(
+        if (kind == VodKind.MOVIE) "Search in Movies" else "Search in Series", vm.sectionText[kind].orEmpty(),
+        onValue = { vm.searchSection(kind, it) },
+        onDismiss = { typing = false; vm.searchSection(kind, vm.sectionText[kind].orEmpty(), now = true); toResults = vm.sectionQuery[kind].orEmpty().isNotEmpty() },
+    )
     val newAt = j + (if (showContinue) 1 else 0) + (if (showWatchlist) 1 else 0)
     val addedAt = newAt + (if (showNew) 1 else 0)
     val pre = addedAt + 1
     // Where the selected category sits in the list, known even while it's scrolled off screen, so
     // Back and ◀ can always scroll back to it (2.1: they could land on another category and switch to it).
     cf.selectedIndex = when (cat) {
+        AppViewModel.SEARCH -> 0
         CONTINUE -> j
         WATCHLIST -> j + if (showContinue) 1 else 0
         NEW_EPISODES -> newAt
@@ -135,6 +146,19 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
             // one sits beside the poster (that changed the category and made the screen jump).
             LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+                if (cats.isNotEmpty()) item(key = AppViewModel.SEARCH) {
+                    FocusSurface(
+                        onClick = { vm.selectedCategory[kind] = AppViewModel.SEARCH; typing = true },
+                        onFocus = { vm.selectedCategory[kind] = AppViewModel.SEARCH },
+                        selected = cat == AppViewModel.SEARCH, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == AppViewModel.SEARCH),
+                    ) { _ ->
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (kind == VodKind.MOVIE) "Search movies" else "Search series", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 if (showContinue) item(key = CONTINUE) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
@@ -198,6 +222,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> openContinue(vm, e, onPlay) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
             else if (cat == NEW_EPISODES) NewEpisodesGrid(vm, fresh)
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz, { watchAz = it; AppGraph.settings.watchlistSortAz = it }, watchLetter, { watchLetter = it })
+            else if (cat == AppViewModel.SEARCH) VodGrid(vm, kind, cat, saved, favs, onType = { typing = true }, toResults = toResults, onResults = { toResults = it })
             else if (cat != null) VodGrid(vm, kind, cat, saved, favs)
         }
     }
@@ -421,6 +446,7 @@ internal fun gridCanRestore(vm: AppViewModel, kind: VodKind): Boolean = when (vm
     // land on, so focus goes to the tab bar instead of nowhere.
     CONTINUE -> continueFor(AppGraph.watch.entries.value.values, kind).isNotEmpty()
     NEW_EPISODES -> newEpisodeShows(AppGraph.episodes.fresh.value, AppGraph.watch.entries.value).isNotEmpty()
+    AppViewModel.SEARCH -> vm.sectionList(kind).items.isNotEmpty()
     else -> true
 }
 
@@ -677,24 +703,56 @@ internal fun Modifier.enterPosters(grid: FocusRequester, hasPosters: () -> Boole
     this.focusProperties { enter = { if (hasPosters()) grid else FocusRequester.Default } }.focusGroup()
 
 @Composable
-private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>, favs: List<VodItem>) {
+private fun VodGrid(
+    vm: AppViewModel, kind: VodKind, cat: String, saved: List<VodItem>, favs: List<VodItem>,
+    /** The section's search (2.8): opens the keyboard; [toResults] asks for focus on the first result. */
+    onType: () -> Unit = {}, toResults: Boolean = false, onResults: (Boolean) -> Unit = {},
+) {
+    val searching = cat == AppViewModel.SEARCH
+    val query = if (searching) vm.sectionQuery[kind].orEmpty() else ""
     // Portal categories are asked for in the order and letter picked on the bar above them (2.6).
     // Recently added has no bar: the newest titles are the point of it.
-    val filtered = cat != AppViewModel.ADDED
+    val filtered = cat != AppViewModel.ADDED && !searching
     val view = if (filtered) vm.viewOf(kind, cat) else VodView()
-    val list = remember(kind, cat, view) { vm.list(kind, cat, view) }
+    val list = remember(kind, cat, view, query) { if (searching) vm.sectionList(kind) else vm.list(kind, cat, view) }
+    val more = { if (searching) vm.loadSearch(kind, query) else vm.loadMore(kind, cat, view) }
+    val searchBox = remember { FocusRequester() }
     val shown = list.items
     val state = list.gridState
     val spot = remember(list) { GridSpot() }
     val gridReq = remember { FocusRequester() }
     LaunchedEffect(kind, cat, view) {
-        if (list.items.isEmpty()) vm.loadMore(kind, cat, view)
+        if (!searching && list.items.isEmpty()) vm.loadMore(kind, cat, view)
         if (vm.restoreFocus) {
             vm.restoreFocus = false
             if (list.lastOpened >= 0) spot.focus(state, list.lastOpened.coerceAtMost(shown.lastIndex))
         }
     }
+    if (searching) LaunchedEffect(toResults, list, list.loading, shown.isEmpty()) {
+        if (!toResults || list.loading) return@LaunchedEffect
+        // The keyboard's window has to be gone before anything here can take focus.
+        repeat(20) {
+            kotlinx.coroutines.delay(60)
+            if (runCatching { (if (shown.isEmpty()) searchBox else gridReq).requestFocus() }.isSuccess) { onResults(false); return@LaunchedEffect }
+        }
+        onResults(false)
+    }
     Column(Modifier.enterPosters(gridReq) { shown.isNotEmpty() }) {
+        if (searching) Row(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            FocusSurface(onClick = onType, modifier = Modifier.weight(1f).focusRequester(searchBox), shape = RoundedCornerShape(50), focusedScale = 1.02f) { f ->
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        query.ifEmpty { if (kind == VodKind.MOVIE) "Search in Movies" else "Search in Series" }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (query.isEmpty() && !f) Palette.muted else Color.Unspecified,
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            VoiceSearchButton(vm, if (kind == VodKind.MOVIE) "Say a film" else "Say a show") { vm.searchSection(kind, it, now = true); onResults(true) }
+            Spacer(Modifier.width(8.dp))
+        }
         if (filtered) CategoryFilterBar(
             az = view.az, onSort = { vm.setView(kind, cat, view.copy(az = it)) },
             letter = view.letter, onLetter = { vm.setView(kind, cat, view.copy(letter = it)) },
@@ -703,8 +761,10 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
         if (shown.isEmpty()) {
             CenterMessage(
                 when {
-                    list.loading -> "Loading…"
+                    searching && query.isEmpty() -> if (kind == VodKind.MOVIE) "Press OK to search only the movies" else "Press OK to search only the series"
+                    list.loading -> if (searching) "Searching…" else "Loading…"
                     list.error != null -> "Couldn't load: ${list.error}"
+                    searching -> if (kind == VodKind.MOVIE) "No movies found for “$query”" else "No series found for “$query”"
                     view.letter != null -> "No titles starting with ${view.letter} here"
                     else -> "Nothing in this category"
                 }
@@ -720,7 +780,7 @@ private fun VodGrid(vm: AppViewModel, kind: VodKind, cat: String, saved: List<Vo
             contentPadding = PaddingValues(8.dp),
         ) {
             itemsIndexed(shown, key = { i, it -> "${it.id}-$i" }) { index, item ->
-                if (index >= shown.size - 12) LaunchedEffect(shown.size) { vm.loadMore(kind, cat, view) }
+                if (index >= shown.size - 12) LaunchedEffect(shown.size) { more() }
                 PosterCard(
                     title = item.name,
                     poster = item.poster,

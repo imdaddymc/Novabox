@@ -43,7 +43,7 @@ the red, green, yellow or blue buttons.
   on this TV, on [Lodestar Web](web/) and on other TVs. Changes go across within a minute. The code is also your
   backup: on a new TV or after a reinstall, choose **Restore from a sync code** on the first screen and everything
   comes back. The codes are kept by your Lodestar Web server (see [Sync and backup](web/README.md#sync-and-backup))
-- Search across channels, films and series
+- Search across channels, films and series, or only the films or only the series from the top of Movies and Series
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.
   If the portal turns it down, the error screen shows the MAC that was sent
@@ -126,6 +126,7 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 | Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories. It's separate from favourites: a title can be in either or both. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off. A watchlist film you finish leaves the watchlist and offers to become a favourite |
 | New episodes | Shows on your watchlist or favourites are checked a little after start-up and every 3 hours. New episodes pop up as a card in the top right: **Watch** plays the first new one, **Dismiss** or Back closes it, and it hides by itself after 7 seconds |
 | Search | Choose the **Search** tab, press OK on the search box and type with the on-screen keyboard |
+| Search only movies or series | **Search movies** / **Search series** is the first row of that tab's category list: press OK and type, or ▶ for the box and Voice |
 | Back | From posters or channels, goes to their category. Further down a category list, goes to the top of it; at the top, opens the tab menu. In the TV guide, returns to the channel still playing first, and the next Back goes to the categories. On the tab menu, exits the app |
 | Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio, Subtitles, Multi-view, ♥ favourite) · Back closes the menu or the player |
 | TV guide | Arrows move through channels and times · OK on a show that's on now watches it · OK on a later show sets or cancels a **reminder** (or watches the channel now) |

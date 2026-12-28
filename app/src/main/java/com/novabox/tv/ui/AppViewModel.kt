@@ -176,6 +176,7 @@ class AppViewModel : ViewModel() {
         connectJob?.cancel()
         keepAliveJob?.cancel()
         episodeJob?.cancel(); planJob?.cancel(); com.novabox.tv.data.Notices.clear()
+        sectionJobs.values.forEach { it.cancel() }; sectionJobs.clear(); sectionText.clear(); sectionQuery.clear()
         searchJob?.cancel(); searching = false
         searchQuery = ""; searchChannels = emptyList(); searchMovies = emptyList(); searchSeries = emptyList()
         val c = StalkerClient(p)
@@ -408,6 +409,10 @@ class AppViewModel : ViewModel() {
         const val FAVS = "__favs"
         /** Films / Series: the newest titles on the portal. */
         const val ADDED = "__added"
+        /** Films / Series: the search that only looks in that section (2.8). */
+        const val SEARCH = "__search"
+        /** How many pages of a search without a single match are skipped at a time. */
+        const val SEARCH_SKIP = 10
         /** How many titles "Recently added" shows. */
         const val ADDED_MAX = 60
         /** A guide row's tries: wait before each (ms). */
@@ -475,6 +480,72 @@ class AppViewModel : ViewModel() {
      * titles starting with one letter. Each view is its own list, so switching back keeps your place.
      */
     fun list(kind: VodKind, cat: String, view: VodView = VodView()): VodList = lists.getOrPut("$kind/$cat" + view.suffix) { VodList() }
+
+    /** What's typed in the Movies / Series search (2.8), and what was last asked for: typing waits half a second. */
+    val sectionText = mutableStateMapOf<VodKind, String>()
+    val sectionQuery = mutableStateMapOf<VodKind, String>()
+    private val sectionJobs = HashMap<VodKind, Job>()
+
+    /** Searches only [kind]'s section. [now] skips the wait for more typing. */
+    fun searchSection(kind: VodKind, text: String, now: Boolean = false) {
+        sectionText[kind] = text
+        sectionJobs.remove(kind)?.cancel()
+        val q = text.trim()
+        if (q == sectionQuery[kind].orEmpty() && !(now && sectionList(kind).error != null)) return
+        if (now || q.isEmpty()) { applySection(kind, q); return }
+        sectionJobs[kind] = viewModelScope.launch { delay(500); applySection(kind, q) }
+    }
+
+    private fun applySection(kind: VodKind, q: String) {
+        // A search that failed is asked again rather than showing the old error.
+        val key = "$kind/$SEARCH/$q"
+        if (lists[key]?.error != null) lists.remove(key)
+        sectionQuery[kind] = q
+        if (q.isNotEmpty() && sectionList(kind).items.isEmpty()) loadSearch(kind, q)
+    }
+
+    /** The results for the section's current search. Each search is its own list, so an old answer can't land in a new one. */
+    fun sectionList(kind: VodKind): VodList = sectionQuery[kind].orEmpty().let { q -> lists.getOrPut("$kind/$SEARCH/$q") { VodList().apply { if (q.isEmpty()) hasMore = false } } }
+
+    /**
+     * The next page of a section's search. Shows come from the Series section and from shows a portal
+     * files under Movies; films only from Movies. Pages with nothing for this section are skipped.
+     */
+    fun loadSearch(kind: VodKind, q: String) {
+        val l = lists["$kind/$SEARCH/$q"] ?: return
+        if (l.loading || !l.hasMore) return
+        l.loading = true
+        viewModelScope.launch {
+            try {
+                val c = client ?: throw Exception("not connected")
+                val seen = l.items.mapTo(HashSet()) { it.id to it.name }
+                var skipped = 0
+                do {
+                    val n = l.page + 1
+                    val vod = async { runCatching { c.vodPage(VodKind.MOVIE, "*", n, q, keepShows = true) } }
+                    val series = if (kind == VodKind.SERIES) async { runCatching { c.vodPage(VodKind.SERIES, "*", n, q) } } else null
+                    val answers = listOfNotNull(series?.await(), vod.await())
+                    // One section failing (many portals have no Series section) still leaves the other's titles.
+                    if (answers.all { it.isFailure }) throw answers.last().exceptionOrNull()!!
+                    val pages = answers.mapNotNull { it.getOrNull() }
+                    val found = pages.flatMap { it.items }.filter { it.kind == kind && seen.add(it.id to it.name) }
+                    l.items.addAll(found)
+                    l.page = n
+                    l.hasMore = pages.any { it.hasMore && it.fetched > 0 }
+                } while (found.isEmpty() && l.hasMore && ++skipped < SEARCH_SKIP)
+                // Page after page without a match: that's the end, not something to keep asking for.
+                if (skipped >= SEARCH_SKIP) l.hasMore = false
+                l.error = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                l.error = e.message ?: "no answer"
+                l.hasMore = false
+            } finally {
+                l.loading = false
+            }
+        }
+    }
 
     /** Sort and letter per category ("kind/cat"); sort starts from the last one picked. */
     val vodViews = mutableStateMapOf<String, VodView>()

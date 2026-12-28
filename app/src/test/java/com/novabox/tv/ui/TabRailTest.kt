@@ -113,8 +113,8 @@ class TabRailTest {
         // Posters → their category → the top of the list → the tab menu.
         press(Key.DirectionRight); focused("Film 31-1")
         press(Key.Back); focused("Category 31")
-        press(Key.Back); focused("Recently added")
-        assertEquals(AppViewModel.ADDED, vm.selectedCategory[VodKind.MOVIE]); assertFalse(vm.tabsHaveFocus)
+        press(Key.Back); focused("Search movies")
+        assertEquals(AppViewModel.SEARCH, vm.selectedCategory[VodKind.MOVIE]); assertFalse(vm.tabsHaveFocus)
         press(Key.Back)
         if (!vm.tabsHaveFocus) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
         focused("Movies"); assertTrue(vm.tabsHaveFocus)

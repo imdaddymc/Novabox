@@ -118,4 +118,51 @@ class GuideOpensOnFocusTest {
         org.junit.Assert.assertEquals("Still playing back in Live", "2", LiveHandoff.watching?.first?.id)
         rule.runOnUiThread { LiveHandoff.stop() }
     }
+
+    /** 2.7.1: Back in the guide returns to the channel playing; the next Back goes on to the categories, their top, and out. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun backReturnsToTheChannelPlayingFirst() {
+        val vm = vm()
+        vm.guideGenre = "3"
+        val played = mutableListOf<com.novabox.tv.data.PlayRequest>()
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, { played += it }, {}) } } }
+        rule.mainClock.autoAdvance = false
+        step()
+        fun press(k: androidx.compose.ui.input.key.Key) {
+            rule.onNode(androidx.compose.ui.test.isFocused()).performKeyInput { pressKey(k) }; step(); step()
+        }
+        val back = androidx.compose.ui.input.key.Key.Back
+        // The list the channel was opened from, so ▲ ▼ in the player stay in it.
+        val sports = vm.channels.filter { it.genreId == "2" }
+        com.novabox.tv.data.PlaybackHolder.request = com.novabox.tv.data.PlayRequest.Live(sports, 0)
+        val player = rule.runOnUiThread { androidx.media3.exoplayer.ExoPlayer.Builder(rule.activity).build() }
+        rule.runOnUiThread { LiveHandoff.offer(sports[1], player) }
+        step()
+        rule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionRight) }; step(); step()
+        org.junit.Assert.assertTrue(vm.guideOpen)
+        press(androidx.compose.ui.input.key.Key.DirectionDown)
+
+        press(back)
+        org.junit.Assert.assertEquals(1, played.size)
+        val req = played[0] as com.novabox.tv.data.PlayRequest.Live
+        org.junit.Assert.assertEquals(sports[1].id, req.channels[req.index].id)
+        org.junit.Assert.assertEquals(sports, req.channels)
+        org.junit.Assert.assertTrue("Taken over without re-tuning", LiveHandoff.keepsPlayingFor(req))
+
+        // Browsing after coming back: Back returns to the channel again.
+        press(androidx.compose.ui.input.key.Key.DirectionDown)
+        press(back)
+        org.junit.Assert.assertEquals(2, played.size)
+        // Straight back from the player: no going round in circles.
+        press(back)
+        org.junit.Assert.assertEquals(2, played.size)
+        org.junit.Assert.assertTrue(vm.guideOpen); org.junit.Assert.assertEquals("3", vm.guideGenre)
+        press(back)
+        org.junit.Assert.assertTrue("The top of the categories first", vm.guideOpen)
+        org.junit.Assert.assertNull(vm.guideGenre)
+        press(back)
+        org.junit.Assert.assertFalse(vm.guideOpen)
+        org.junit.Assert.assertEquals("Still playing", sports[1].id, LiveHandoff.watching?.first?.id)
+        rule.runOnUiThread { LiveHandoff.stop() }
+    }
 }

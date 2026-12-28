@@ -65,8 +65,9 @@ private data class GuideCategory(val id: String?, val title: String)
 /**
  * The full-screen TV guide (opened from Live TV → TV guide). Left: round buttons and the
  * categories; right: the guide. All of it works with the arrows, OK and Back:
- * ▶ from the side goes into the guide, ◀ at the guide's left edge comes back, Back from the
- * guide goes to the categories and Back there closes the guide.
+ * ▶ from the side goes into the guide, ◀ at the guide's left edge comes back. Back from the guide
+ * returns to the channel still playing, if there is one, then goes to the categories; Back there
+ * goes to the top of the list, then closes the guide (2.7.1).
  */
 @Composable
 fun GuideFullScreen(
@@ -91,6 +92,11 @@ fun GuideFullScreen(
     val backFr = remember { FocusRequester() }
     val jump = remember { GuideJump() }
     var inGuide by remember { mutableStateOf(false) }
+    var inCategories by remember { mutableStateOf(false) }
+    val topFr = remember { FocusRequester() }
+    // Back has just taken the viewer to the channel playing: the next Back in the guide goes on to the
+    // categories instead of round again. Any other key in the guide is browsing, and resets it.
+    var returnedToChannel by remember { mutableStateOf(false) }
     // Search: shows on now (or starting soon) across all channels.
     var typing by remember { mutableStateOf(false) }
     val resultsFr = remember { FocusRequester() }
@@ -112,6 +118,31 @@ fun GuideFullScreen(
     fun close() { vm.selectedGenre = null; vm.guideQuery = ""; vm.guideOpen = false }
     fun endSearch() { vm.guideQuery = ""; runCatching { searchFr.requestFocus() } }
 
+    fun toTop() { scope.launch {
+        catState.scrollToItem(0)
+        repeat(10) {
+            if (runCatching { topFr.requestFocus() }.isSuccess && vm.guideGenre == categories.first().id) return@launch
+            kotlinx.coroutines.delay(30)
+        }
+    } }
+    /** Full screen again on the channel still playing, with the channel list it was opened from. */
+    fun toChannel(c: com.novabox.tv.data.Channel) {
+        returnedToChannel = true
+        val from = (com.novabox.tv.data.PlaybackHolder.request as? PlayRequest.Live)?.takeIf { !it.direct }?.channels
+        val channels = listOfNotNull(from, vm.channels).firstOrNull { l -> l.any { it.id == c.id } } ?: listOf(c)
+        onPlay(PlayRequest.Live(channels, channels.indexOfFirst { it.id == c.id }))
+    }
+    fun back() {
+        val playing = LiveHandoff.watching?.first
+        when {
+            vm.guideQuery.isNotBlank() -> endSearch()
+            inGuide && playing != null && !returnedToChannel -> toChannel(playing)
+            inGuide -> { returnedToChannel = false; toCategories() }
+            inCategories && vm.guideGenre != categories.first().id -> toTop()
+            else -> close()
+        }
+    }
+
     // Open straight onto what's on now on the top channel.
     // The tab bar is gone while the full guide is open (its focus callback doesn't say so).
     if (!preview) androidx.compose.runtime.SideEffect { vm.tabsHaveFocus = false }
@@ -121,10 +152,10 @@ fun GuideFullScreen(
         repeat(20) { kotlinx.coroutines.delay(100); if (runCatching { entry.requestFocus() }.isSuccess) return@LaunchedEffect }
         toCategories()
     }
-    if (!preview) BackHandler { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }
+    if (!preview) BackHandler { back() }
 
     // Back as a key too (like the category lists): Compose may otherwise spend it on moving focus.
-    Row(Modifier.fillMaxSize().onBackKey { if (vm.guideQuery.isNotBlank()) endSearch() else if (inGuide) toCategories() else close() }.then(if (preview) Modifier.padding(top = 4.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp))) {
+    Row(Modifier.fillMaxSize().onBackKey { back() }.then(if (preview) Modifier.padding(top = 4.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp))) {
         // ---- Side: round buttons, then the categories.
         Column(
             Modifier.width(220.dp).fillMaxHeight().onPreviewKeyEvent { e ->
@@ -162,9 +193,9 @@ fun GuideFullScreen(
                 state = catState,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onFocusChanged { inCategories = it.hasFocus },
             ) {
-                itemsIndexed(categories, key = { _, c -> c.id ?: "__all" }) { _, cat ->
+                itemsIndexed(categories, key = { _, c -> c.id ?: "__all" }) { i, cat ->
                     val selected = cat.id == vm.guideGenre
                     FocusSurface(
                         onClick = { vm.guideGenre = cat.id; runCatching { entry.requestFocus() } },
@@ -173,7 +204,8 @@ fun GuideFullScreen(
                         shape = RoundedCornerShape(50),
                         focusedScale = 1.03f,
                         container = Color.Transparent,
-                        modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFr) else Modifier),
+                        modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFr) else Modifier)
+                            .then(if (i == 0) Modifier.focusRequester(topFr) else Modifier),
                     ) { _ ->
                         Text(
                             cat.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -192,7 +224,8 @@ fun GuideFullScreen(
             vm, list,
             // In Recent, OK asks: watch it, or take it off the list (no need to hold OK).
             { req -> if (vm.guideGenre == AppViewModel.RECENT && req is PlayRequest.Live) recentAsk = req else onPlay(req) },
-            Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus },
+            Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus }
+                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key != Key.Back) returnedToChannel = false; false },
             entry = entry, onLeave = { toCategories() }, jump = jump, watching = watching,
             // Hold OK: off the Recent list there, else in or out of Favourites (the old channel list's buttons).
             onHold = { c ->

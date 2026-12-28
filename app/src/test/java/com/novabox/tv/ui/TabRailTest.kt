@@ -98,6 +98,28 @@ class TabRailTest {
         press(Key.DirectionRight); focused("Comedy")
     }
 
+    /** 2.7.1: Back further down the categories goes to the first one, and only from there to the tab menu. */
+    @Test fun backInCategoriesGoesToTheTopFirst() {
+        val vm = vm(HomeTab.MOVIES)
+        vm.categories[VodKind.MOVIE] = (0..40).map { Genre("$it", "Category $it") }
+        vm.selectedCategory[VodKind.MOVIE] = "30"
+        ((0..40).map { "$it" } + AppViewModel.ADDED).forEach { c ->
+            vm.list(VodKind.MOVIE, c).apply { hasMore = false; items.addAll((1..6).map { show("$c-$it", "Film $c-$it", VodKind.MOVIE) }) }
+        }
+        rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
+        rule.waitForIdle()
+        press(Key.DirectionRight); focused("Category 30")
+        press(Key.DirectionDown); focused("Category 31")
+        // Posters → their category → the top of the list → the tab menu.
+        press(Key.DirectionRight); focused("Film 31-1")
+        press(Key.Back); focused("Category 31")
+        press(Key.Back); focused("Recently added")
+        assertEquals(AppViewModel.ADDED, vm.selectedCategory[VodKind.MOVIE]); assertFalse(vm.tabsHaveFocus)
+        press(Key.Back)
+        if (!vm.tabsHaveFocus) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        focused("Movies"); assertTrue(vm.tabsHaveFocus)
+    }
+
     /** 2.5.1: OK on a tab goes into its categories, like ▶, instead of waiting on the menu. */
     @Test fun okOnTabEntersCategories() {
         val vm = vm(HomeTab.MOVIES)

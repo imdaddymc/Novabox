@@ -59,6 +59,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -210,6 +215,17 @@ internal class CategoryFocus {
     var owner: Any? = null
     val attached get() = owner != null
     var selectedIndex = -1
+    /** The first row, wherever the selection is. */
+    val top = FocusRequester()
+
+    /** Back further down the list: focus the first category (2.7.1). */
+    suspend fun focusTop() {
+        list.scrollToItem(0)
+        repeat(10) {
+            if (runCatching { top.requestFocus() }.isSuccess && selectedIndex == 0) return
+            kotlinx.coroutines.delay(30)
+        }
+    }
 
     /** Back from the content: focus the selected category, scrolling the list to it if needed. */
     suspend fun focusSelected() {
@@ -224,8 +240,9 @@ internal class CategoryFocus {
 
 @Composable internal fun rememberCategoryFocus(): CategoryFocus = remember { CategoryFocus() }
 
-/** The category list itself: entering it goes to the selected category. */
 /**
+ * The category list itself: entering it goes to the selected category. Back further down the list
+ * goes to its top first; Back at the top is left to the page (it opens the tab menu).
  * When the selected category has scrolled off the list, focus waits while the list scrolls back to it
  * (2.0.3: it used to land on the first category showing).
  */
@@ -241,19 +258,24 @@ internal fun Modifier.categoryList(cf: CategoryFocus): Modifier {
                 else -> FocusRequester.Default
             }
         }
+    }.onPreviewKeyEvent { e ->
+        if (e.key != Key.Back || cf.selectedIndex <= 0) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyUp) scope.launch { cf.focusTop() }
+        true
     }.focusGroup()
 }
 
 /** On each category row; [index] is its position in the list. */
 @Composable
 internal fun Modifier.categoryItem(cf: CategoryFocus, index: Int, isSelected: Boolean): Modifier {
-    if (!isSelected) return this
+    val row = if (index == 0) this.focusRequester(cf.top) else this
+    if (!isSelected) return row
     androidx.compose.runtime.SideEffect { cf.selectedIndex = index }
     androidx.compose.runtime.DisposableEffect(cf, index) {
         val me = Any(); cf.owner = me
         onDispose { if (cf.owner === me) cf.owner = null }
     }
-    return this.focusRequester(cf.selected)
+    return row.focusRequester(cf.selected)
 }
 
 /** On the posters/channels beside a category list: Back returns to the selected category. */

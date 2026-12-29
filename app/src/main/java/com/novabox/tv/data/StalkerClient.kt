@@ -554,10 +554,27 @@ class StalkerClient(val profile: Profile) {
             runtimeMinutes(o)?.let { minutes[n] = it }
             episodeText(o, item)?.let { texts[n] = it }
         }
+        dropRepeatedPictures(texts)
         return out.distinctBy { it.first }.sortedBy { it.first }
     }
 
-    /** An episode row's own title and plot. Titles that only repeat the show or "Episode 3" are dropped. */
+    /** A picture sent for more than one episode is the season's or a stand-in, not a still from any of them. */
+    internal fun dropRepeatedPictures(texts: MutableMap<Int, EpisodeText>) {
+        val repeated = texts.values.map { it.image }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        for ((n, t) in texts.toMap()) if (t.image in repeated) {
+            if (t.title.isEmpty() && t.plot.isEmpty()) texts.remove(n) else texts[n] = t.copy(image = "")
+        }
+    }
+
+    /** An episode row's own picture, unless it is only the show's poster again. */
+    private fun episodePicture(o: JSONObject, item: VodItem): String =
+        listOf("screenshot_uri", "cover_big", "cover", "pic", "image", "still_path").firstNotNullOfOrNull { k ->
+            val v = o.optString(k).trim()
+            // A bare file name can't be told apart from an id or a logo: only full addresses and paths.
+            if (v.startsWith("http") || (v.startsWith("/") && v.length > 1)) absolute(v).takeIf { it != item.poster } else null
+        }.orEmpty()
+
+    /** An episode row's own title, plot and picture. Titles that only repeat the show or "Episode 3" are dropped. */
     internal fun episodeText(o: JSONObject, item: VodItem): EpisodeText? {
         val plot = listOf("description", "descr", "plot", "overview").map { o.optString(it).trim() }
             .firstOrNull { it.isNotEmpty() && it != "null" && !it.equals(item.description.trim(), ignoreCase = true) }.orEmpty()
@@ -567,7 +584,8 @@ class StalkerClient(val profile: Profile) {
                 // "Breaking Bad S01E01" / "1x01" only repeat the numbers.
                 Regex("""(?i)\bS\d{1,2}\s*E\d{1,3}\b|\b\d{1,2}x\d{1,3}\b""").containsMatchIn(t)
         }.orEmpty()
-        return if (plot.isEmpty() && title.isEmpty()) null else EpisodeText(title, plot)
+        val image = episodePicture(o, item)
+        return if (plot.isEmpty() && title.isEmpty() && image.isEmpty()) null else EpisodeText(title, plot, image)
     }
 
     /** An episode's length from whichever field the portal uses: minutes, seconds or "h:mm:ss". */

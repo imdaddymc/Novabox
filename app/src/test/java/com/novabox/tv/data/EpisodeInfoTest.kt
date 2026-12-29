@@ -68,4 +68,35 @@ class EpisodeInfoTest {
         assertEquals(EpisodeText("Web three", "Three"), episodeTextFor(season, 3, 3, online))
         assertNull(episodeTextFor(season, 4, 3, online))
     }
+
+    @Test fun onlinePictures() {
+        val m = EpisodeInfo.parseEpisodes(JSONArray("""[
+            {"season":1,"number":1,"name":"Pilot","image":{"medium":"http://static.tvmaze.com/m/1.jpg","original":"https://static.tvmaze.com/o/1.jpg"}},
+            {"season":1,"number":2,"name":"Two","image":null}]"""))
+        assertEquals("https://static.tvmaze.com/m/1.jpg", m["1:1"]!!.image)
+        assertEquals("", m["1:2"]!!.image)
+        // Kept with the saved lookup.
+        assertEquals(m, EpisodeInfo.parseCache(JSONObject(EpisodeInfo.toCache(m).toString())))
+    }
+
+    @Test fun portalPictures() {
+        val c = StalkerClient(Profile(name = "t", portalUrl = "http://p.example/c/", mac = "00:1A:79:00:00:01"))
+        val s = show.copy(poster = "http://p.example/show.jpg")
+        assertEquals("http://p.example/e1.jpg", c.episodeText(JSONObject("""{"name":"Episode 1","screenshot_uri":"http://p.example/e1.jpg"}"""), s)!!.image)
+        // The show's poster again, or no real address: not a picture of the episode.
+        assertNull(c.episodeText(JSONObject("""{"name":"Episode 1","screenshot_uri":"http://p.example/show.jpg","pic":"null"}"""), s))
+        assertNull(c.episodeText(JSONObject("""{"name":"Episode 1","pic":"123"}"""), s))
+        // The season's cover sent on every episode is dropped; the text stays.
+        val t = mutableMapOf(1 to EpisodeText("A", "", "x"), 2 to EpisodeText("", "", "x"), 3 to EpisodeText("", "", "y"))
+        c.dropRepeatedPictures(t)
+        assertEquals(mapOf(1 to EpisodeText("A", ""), 3 to EpisodeText("", "", "y")), t.toMap())
+    }
+
+    @Test fun pictureOrder() {
+        val season = Season("s2", "Season 2", "", listOf(1, 2, 3), episodeText = mapOf(1 to EpisodeText("", "", "own")))
+        val online = mapOf("2:1" to EpisodeText("", "", "web1"), "2:2" to EpisodeText("", "", "web2"))
+        assertEquals(listOf("own", "web1"), com.novabox.tv.ui.episodePictures(season, 1, 3, online))
+        assertEquals(listOf("web2"), com.novabox.tv.ui.episodePictures(season, 2, 3, online))
+        assertEquals(emptyList<String>(), com.novabox.tv.ui.episodePictures(season, 3, 3, online))
+    }
 }

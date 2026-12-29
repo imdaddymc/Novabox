@@ -38,6 +38,7 @@ the red, green, yellow or blue buttons.
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
 - Favourites (♥) for channels, films and series, and a separate **Watchlist** for films and series to watch later, saved on the device for each profile
 - **Episode descriptions** on a series page: move along the episodes and the one you're on shows its title and plot underneath. The portal's own text is used first; what it leaves out is looked up on TVmaze (free, no account) by show, season and episode, and kept on the TV for a week
+- **Episode pictures** on a series page: each episode's card shows a still from it, with the number and length underneath. The provider's own picture is used first, else TVmaze's. Seasons without any pictures keep the plain number cards
 - **Sync and backup** (Settings → Sync and backup): one short code, like `K7QM-2XRA`, keeps favourites, the
   watchlist, Continue watching (where you stopped in each film and episode), portal profiles and settings the same
   on this TV, on [Lodestar Web](web/) and on other TVs. Changes go across within a minute. The code is also your

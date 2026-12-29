@@ -11,16 +11,18 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/** An episode's own title and plot, from the portal or looked up online. */
-data class EpisodeText(val title: String, val plot: String)
+/** An episode's own title, plot and picture (a still from it), from the portal or looked up online. */
+data class EpisodeText(val title: String, val plot: String, val image: String = "")
 
 /**
- * Episode titles and descriptions for a show. The portal's own text wins; anything it leaves out
+ * Episode titles, descriptions and pictures for a show. The portal's own text wins; anything it leaves out
  * is looked up on TVmaze (free, no account) by the show's name, then by season and episode number.
  * Results are kept on the TV for a week so a show's page opens instantly next time.
  */
 object EpisodeInfo {
     private const val API = "https://api.tvmaze.com"
+    /** Saved lookups from before pictures were kept (2.9) are looked up again. */
+    private const val CACHE_VERSION = 2
     private const val KEEP_MS = 7L * 24 * 60 * 60 * 1000
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private val memory = ConcurrentHashMap<String, Map<String, EpisodeText>>()
@@ -35,7 +37,7 @@ object EpisodeInfo {
         memory[key]?.let { return@withContext it }
         val p = prefs()
         val saved = p.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (saved != null && System.currentTimeMillis() - saved.optLong("at") < KEEP_MS) {
+        if (saved != null && saved.optInt("v") == CACHE_VERSION && System.currentTimeMillis() - saved.optLong("at") < KEEP_MS) {
             return@withContext parseCache(saved).also { memory[key] = it }
         }
         val fresh = runCatching { fetch(name, show.year) }.getOrNull()
@@ -77,8 +79,14 @@ object EpisodeInfo {
             val o = a.optJSONObject(i) ?: continue
             val s = o.optInt("season", -1); val e = o.optInt("number", -1)
             if (s < 0 || e < 0) continue
-            put("$s:$e", EpisodeText(o.optString("name").takeIf { it != "null" }.orEmpty(), stripHtml(o.optString("summary"))))
+            put("$s:$e", EpisodeText(o.optString("name").takeIf { it != "null" }.orEmpty(), stripHtml(o.optString("summary")), picture(o)))
         }
+    }
+
+    /** The small still (250 px wide): enough for the episode row, and quick to load on a TV. */
+    private fun picture(o: JSONObject): String {
+        val url = o.optJSONObject("image")?.let { i -> i.optString("medium").ifBlank { i.optString("original") } }.orEmpty()
+        return if (url.startsWith("http")) url.replaceFirst("http://", "https://") else ""
     }
 
     /** "EN - The Office (US) [4K] 2005" → "The Office". */
@@ -97,13 +105,14 @@ object EpisodeInfo {
         Regex("""(?i)(?:season|saison|staffel|temporada|s)\s*0*(\d+)""").find(season.name)?.groupValues?.get(1)?.toIntOrNull()
             ?: if (seasonCount == 1) 1 else null
 
-    private fun toCache(m: Map<String, EpisodeText>) = JSONObject().apply {
+    internal fun toCache(m: Map<String, EpisodeText>) = JSONObject().apply {
         put("at", System.currentTimeMillis())
-        put("eps", JSONObject().apply { m.forEach { (k, v) -> put(k, JSONArray(listOf(v.title, v.plot))) } })
+        put("v", CACHE_VERSION)
+        put("eps", JSONObject().apply { m.forEach { (k, v) -> put(k, JSONArray(listOf(v.title, v.plot, v.image))) } })
     }
 
-    private fun parseCache(o: JSONObject): Map<String, EpisodeText> {
+    internal fun parseCache(o: JSONObject): Map<String, EpisodeText> {
         val eps = o.optJSONObject("eps") ?: return emptyMap()
-        return eps.keys().asSequence().associateWith { k -> eps.optJSONArray(k).let { EpisodeText(it?.optString(0).orEmpty(), it?.optString(1).orEmpty()) } }
+        return eps.keys().asSequence().associateWith { k -> eps.optJSONArray(k).let { EpisodeText(it?.optString(0).orEmpty(), it?.optString(1).orEmpty(), it?.optString(2).orEmpty()) } }
     }
 }

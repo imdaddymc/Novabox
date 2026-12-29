@@ -1002,11 +1002,28 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 val aboutView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
                                 var epMoves by remember { mutableIntStateOf(0) }
                                 LaunchedEffect(epMoves) { if (epMoves > 0) runCatching { aboutView.bringIntoView() } }
+                                // Pictures (2.9) once any episode of the season has one; until then, or without any, just numbers.
+                                val withPictures = remember(season, vm.seasons.size, online) {
+                                    season.episodes.any { episodePictures(season, it, vm.seasons.size, online).isNotEmpty() }
+                                }
+                                // The cards grow when the pictures arrive: keep the episode you're on in view.
+                                var rowFocused by remember { mutableStateOf(false) }
+                                LaunchedEffect(withPictures) {
+                                    if (!withPictures || !rowFocused) return@LaunchedEffect
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    val i = season.episodes.indexOf(shownEp)
+                                    val info = epState.layoutInfo
+                                    val seen = info.visibleItemsInfo.firstOrNull { it.index == i }
+                                    if (i >= 0 && (seen == null || seen.offset < 0 || seen.offset + seen.size > info.viewportEndOffset)) epState.scrollToItem((i - 1).coerceAtLeast(0))
+                                    runCatching { aboutView.bringIntoView() }
+                                }
                                 // ▲ from the buttons below returns to the episode you were on.
                                 val epSpot = remember(item.id, season.id) { GridSpot() }
+                                // The focused card grows: stop short of the row's edges so its border isn't cut off.
+                                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowEdgeMargin()) {
                                 LazyRow(
                                     state = epState, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.focusProperties { enter = { if (epSpot.attached) epSpot.req else FocusRequester.Default } }.focusGroup(),
+                                    modifier = Modifier.onFocusChanged { rowFocused = it.hasFocus }.focusProperties { enter = { if (epSpot.attached) epSpot.req else FocusRequester.Default } }.focusGroup(),
                                 ) {
                                     items(season.episodes) { ep ->
                                         val w = watch[WatchEntry.episodeKey(item, season, ep)]
@@ -1016,24 +1033,12 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                             focusedScale = 1.08f,
                                             onFocus = { shownEp = ep; epMoves++ },
                                         ) { f ->
-                                            Column(Modifier.width(120.dp).padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(
-                                                    when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> "EP" },
-                                                    fontSize = 11.sp, fontWeight = if (w != null) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (f) Palette.onFocusMuted else if (w?.watched == true || w?.inProgress == true) Palette.teal else Palette.muted,
-                                                )
-                                                Text("$ep", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                                                episodeLength(season.episodeMinutes[ep], w, item.duration)?.let {
-                                                    Text(it, fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1)
-                                                }
-                                                Spacer(Modifier.height(10.dp))
-                                                Box(Modifier.fillMaxWidth().height(4.dp)) {
-                                                    if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(Palette.teal))
-                                                    else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.teal.copy(alpha = 0.45f)))
-                                                }
-                                            }
+                                            val length = episodeLength(season.episodeMinutes[ep], w, item.duration)
+                                            if (withPictures) EpisodePicture(ep, episodePictures(season, ep, vm.seasons.size, online), item.name, w, length, f)
+                                            else EpisodeNumber(ep, w, length, f)
                                         }
                                     }
+                                }
                                 }
                                 shownEp?.let { ep ->
                                     EpisodeAbout(ep, episodeTextFor(season, ep, vm.seasons.size, online), Modifier.bringIntoViewRequester(aboutView))
@@ -1116,6 +1121,84 @@ private fun EpisodeMarks(vm: AppViewModel, item: VodItem, seasons: List<Season>,
     }
 }
 
+/** An episode's card without a picture: its number, length and how far you got. */
+@Composable
+private fun EpisodeNumber(ep: Int, w: WatchEntry?, length: String?, focused: Boolean) {
+    Column(Modifier.width(120.dp).padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> "EP" },
+            fontSize = 11.sp, fontWeight = if (w != null) FontWeight.Bold else FontWeight.Normal,
+            color = if (focused) Palette.onFocusMuted else if (w?.watched == true || w?.inProgress == true) Palette.teal else Palette.muted,
+        )
+        Text("$ep", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        length?.let { Text(it, fontSize = 12.sp, color = if (focused) Palette.onFocusMuted else Palette.muted, maxLines = 1) }
+        Spacer(Modifier.height(10.dp))
+        EpisodeBar(w)
+    }
+}
+
+/**
+ * An episode's card with a still from it (2.9), its number and length underneath. An episode without
+ * a picture in a season that has them, or whose picture won't load, keeps the plain card colour.
+ */
+@Composable
+private fun EpisodePicture(ep: Int, pictures: List<String>, show: String, w: WatchEntry?, length: String?, focused: Boolean) {
+    Column(Modifier.width(160.dp)) {
+        var failed by remember(pictures) { mutableIntStateOf(0) }
+        val picture = pictures.getOrNull(failed)
+        Box(Modifier.fillMaxWidth().height(90.dp).background(posterBrush(show)), contentAlignment = Alignment.Center) {
+            var loaded by remember(picture) { mutableStateOf(false) }
+            if (!loaded) Text("$ep", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0x99FFFFFF))
+            if (picture != null) AsyncImage(
+                picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                onSuccess = { loaded = true }, onError = { failed++ },
+            )
+            val mark = when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> null }
+            if (mark != null) Text(
+                mark, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.teal,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC0A0E18)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        EpisodeBar(w)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("EP $ep", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            length?.let { Text(it, fontSize = 12.sp, color = if (focused) Palette.onFocusMuted else Palette.muted, maxLines = 1) }
+        }
+    }
+}
+
+/** Scrolls only as far as needed to show the focused card, plus a small margin for its growth. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun rowEdgeMargin(): androidx.compose.foundation.gestures.BringIntoViewSpec {
+    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
+    return remember(margin) {
+        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+                size + 2 * margin > containerSize -> offset - margin
+                offset < margin -> offset - margin
+                offset + size > containerSize - margin -> offset + size - containerSize + margin
+                else -> 0f
+            }
+        }
+    }
+}
+
+/** How far into the episode you got. */
+@Composable
+private fun EpisodeBar(w: WatchEntry?) {
+    Box(Modifier.fillMaxWidth().height(4.dp)) {
+        if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(Palette.teal))
+        else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.teal.copy(alpha = 0.45f)))
+    }
+}
+
+/** Where to get an episode's picture, best first: the portal's own, then the one found online. */
+internal fun episodePictures(season: Season, ep: Int, seasonCount: Int, online: Map<String, EpisodeText>): List<String> = listOfNotNull(
+    season.episodeText[ep]?.image,
+    EpisodeInfo.seasonNumber(season, seasonCount)?.let { online["$it:$ep"]?.image },
+).filter { it.isNotBlank() }.distinct()
+
 /** The focused episode's title and plot under the episode row. Fixed height so the page doesn't jump. */
 @Composable
 private fun EpisodeAbout(ep: Int, text: EpisodeText?, modifier: Modifier = Modifier) {
@@ -1137,7 +1220,7 @@ internal fun episodeTextFor(season: Season, ep: Int, seasonCount: Int, online: M
     val web = EpisodeInfo.seasonNumber(season, seasonCount)?.let { online["$it:$ep"] }
     if (own == null) return web
     if (web == null) return own
-    return EpisodeText(own.title.ifBlank { web.title }, own.plot.ifBlank { web.plot })
+    return EpisodeText(own.title.ifBlank { web.title }, own.plot.ifBlank { web.plot }, own.image.ifBlank { web.image })
 }
 
 /**

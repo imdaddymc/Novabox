@@ -1,7 +1,7 @@
 {
-  "versionCode": 64,
-  "versionName": "2.9.0",
-  "notes": "Lodestar 2.9.0: On a show's page, each episode's card now has a picture from that episode, with its number and length underneath.",
+  "versionCode": 65,
+  "versionName": "2.9.1",
+  "notes": "Lodestar 2.9.1: Check for updates is now at the top of the list in Settings.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

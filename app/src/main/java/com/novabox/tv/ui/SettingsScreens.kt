@@ -93,6 +93,8 @@ fun SettingsScreen(vm: AppViewModel) {
             Modifier.width(360.dp).fillMaxHeight().background(Palette.bg2, RoundedCornerShape(22.dp))
                 .verticalScroll(rememberScrollState()).padding(22.dp)
         ) {
+            UpdatesSection(vm)
+            Spacer(Modifier.height(20.dp))
             SyncSection(vm)
             Spacer(Modifier.height(20.dp))
             SectionTitle("ACCOUNT")
@@ -109,8 +111,6 @@ fun SettingsScreen(vm: AppViewModel) {
             NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
             Spacer(Modifier.height(20.dp))
             PictureSection()
-            Spacer(Modifier.height(20.dp))
-            UpdatesSection(vm)
             Spacer(Modifier.height(20.dp))
             SectionTitle("DEVELOPER TOOLS")
             Text(

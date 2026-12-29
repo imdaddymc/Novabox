@@ -230,7 +230,7 @@ internal fun VodControls(
             PlayerIconButton("Forward 30 seconds", onFwd30) { SkipIcon(back = false, seconds = 30) }
             if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(20.dp)) }
             if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
-            PlayerIconButton("Audio", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
+            PlayerIconButton("Audio and sync", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
             PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
             // No on-screen exit (2.4.2): the remote's Back hides the controls, then leaves the player.
         }
@@ -345,11 +345,11 @@ class PlayerActivity : ComponentActivity() {
         // The decoded sound also goes past the intro/credits listener (see SkipTap).
         val renderers = (object : DefaultRenderersFactory(applicationContext) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context)
+                DelayedAudioSink(DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(skipTap)))
-                    .build()
+                    .build())
         })
             // 2.0.4: a decoder the TV won't start gives way to the next one (software included), and
             // sound the TV can't decode itself goes through FFmpeg.
@@ -454,6 +454,19 @@ class PlayerActivity : ComponentActivity() {
     /** Subtitle size (2.10), changeable from the Subtitles panel while something plays. */
     private var subtitleSize by mutableIntStateOf(1)
 
+    /** Sound timing (2.11, see [AudioDelay]): what it is remembered under, and its value in the Audio panel. */
+    private var soundKey: String? = null
+    private var soundDelay by mutableIntStateOf(0)
+
+    /** Another channel, film or show: its own sound timing, used from the moment its stream starts. */
+    private fun soundFor(key: String?) { soundKey = key; soundDelay = AudioDelay.get(this, key) }
+
+    private fun changeSoundDelay(ms: Int) {
+        soundDelay = ms
+        AudioDelay.ms = ms
+        AudioDelay.set(this, soundKey, ms)
+    }
+
     /** Subtitles found online for the film or episode playing; [FoundSubtitles.Found.on] says if they show. */
     private var found by mutableStateOf<FoundSubtitles.Found?>(null)
 
@@ -496,6 +509,7 @@ class PlayerActivity : ComponentActivity() {
         lastUrl = url
         android.util.Log.i("NovaPlay", "play ${if (forceHls) "(hls) " else ""}$url")
         skipTap.jumpTo(0)
+        AudioDelay.ms = soundDelay
         val item = MediaItem.Builder().setUri(url).apply {
             when {
                 forceHls || url.contains(".m3u8", ignoreCase = true) -> setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -739,6 +753,8 @@ class PlayerActivity : ComponentActivity() {
         }
         var fixStep by remember { mutableIntStateOf(0) }
         LaunchedEffect(req) {
+            // Shared by a show's episodes, like its audio language.
+            soundFor(req.item?.let { "${it.kind}:${it.id}" } ?: SkipStore.showOf(req) ?: req.key.ifBlank { null })
             try {
                 // The languages picked last time for this show or film (2.3), else the general ones.
                 req.item?.id?.let { id ->
@@ -1034,7 +1050,7 @@ class PlayerActivity : ComponentActivity() {
         ) {
             Text(if (finding) "Find subtitles" else if (subs) "Subtitles" else "Audio", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
-                if (finding) "From OpenSubtitles.com. Pick the closest match." else if (subs) "Your choice is used for the next videos too." else "Lodestar picks this language first next time.",
+                if (finding) "From OpenSubtitles.com. Pick the closest match." else if (subs) "Your choice is used for the next videos too." else if (options.size < 2) "This stream has only one audio track." else "Lodestar picks this language first next time.",
                 fontSize = 13.sp, color = Palette.muted,
             )
             Spacer(Modifier.height(14.dp))
@@ -1047,12 +1063,8 @@ class PlayerActivity : ComponentActivity() {
                 }
                 return@Column
             }
-            if (!subs && options.size < 2) {
-                Text("This stream has only one audio track.", color = Palette.muted, fontSize = 15.sp)
-                Spacer(Modifier.height(14.dp))
-                NovaButton("Close", onClose, Modifier.focusRequester(first))
-                return@Column
-            }
+            val timing = remember { FocusRequester() }
+            var generalSaved by remember { mutableIntStateOf(0) }
             val f = found?.takeIf { vod != null }
             val showing = f?.on == true
             if (subs && options.isEmpty() && f == null) Text(if (vod != null) "This video has no subtitles of its own." else "This channel has no subtitles.", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
@@ -1072,10 +1084,34 @@ class PlayerActivity : ComponentActivity() {
                 onClose()
             }
             val focusIndex = if (showing) -1 else options.indexOfFirst { it.selected }.coerceAtLeast(0)
+            val generalDelay = remember(generalSaved) { AudioDelay.general(this@PlayerActivity) }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
-                itemsIndexed(options) { i, o ->
+                if (subs || options.size > 1) itemsIndexed(options) { i, o ->
                     // While found ones show, the stream's own are switched off, but "Off" isn't what's on.
                     PanelRow(o.label, o.selected && !showing, if (i == focusIndex) first else null) { pick(o) }
+                }
+                if (!subs) {
+                    item(key = "timing") {
+                        Column(Modifier.padding(top = if (options.size < 2) 0.dp else 14.dp)) {
+                            Text("Sound timing", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Voices before the lips move? Press ▶ until they match. After the lips? Press ◀. " +
+                                    "Remembered for this ${if (vodReq == null) "channel" else if (vodReq?.episode != null) "show" else "title"}.",
+                                fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                            )
+                            SoundTiming(soundDelay, if (options.size < 2) first else timing, { changeSoundDelay(it) }, onClose)
+                        }
+                    }
+                    // Either row can vanish when used, so the remote goes back to the timing first.
+                    fun backToTiming() { runCatching { (if (options.size < 2) first else timing).requestFocus() } }
+                    if (soundDelay != 0) item(key = "instep") { PanelRow("Put back in step", false, null) { backToTiming(); changeSoundDelay(0) } }
+                    if (soundDelay != generalDelay) item(key = "everywhere") {
+                        PanelRow("Use for all channels and films", false, null) {
+                            backToTiming()
+                            AudioDelay.setGeneral(this@PlayerActivity, soundKey, soundDelay)
+                            generalSaved++
+                        }
+                    }
                 }
                 if (subs) {
                     if (f != null) {
@@ -1245,6 +1281,8 @@ class PlayerActivity : ComponentActivity() {
 
         LaunchedEffect(index) {
             val c = channel ?: return@LaunchedEffect
+            soundFor("live:${c.id}")
+            if (adoptedChannelId == c.id) AudioDelay.ms = soundDelay
             status = "Tuning…"
             retries = 0
             stuck = null; refused = null
@@ -1565,7 +1603,7 @@ class PlayerActivity : ComponentActivity() {
                     NovaButton("Channel list", onList, Modifier.focusRequester(first), icon = Icons.AutoMirrored.Filled.List)
                     if (lastChannel != null) NovaButton("Back to ${lastChannel.name.let { if (it.length > 14) it.take(13).trimEnd() + "…" else it }}", onLast, icon = RestartIcon)
                     // Always offered, so it's easy to find; the count shows when there's a choice of languages.
-                    NovaButton(if (audioChoices > 1) "Audio ($audioChoices)" else "Audio", { onTracks(C.TRACK_TYPE_AUDIO) }, icon = AudioIcon)
+                    NovaButton(if (audioChoices > 1) "Audio and sync ($audioChoices)" else "Audio and sync", { onTracks(C.TRACK_TYPE_AUDIO) }, icon = AudioIcon)
                     if (subtitleChoices > 0) NovaButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }, icon = SubtitlesIcon)
                     // Up to four channels at once.
                     NovaButton("Multi-view", onMulti, icon = Icons.Filled.GridView)

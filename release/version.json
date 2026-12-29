@@ -1,7 +1,7 @@
 {
-  "versionCode": 67,
-  "versionName": "2.10.0",
-  "notes": "Lodestar 2.10.0: hide the categories you never use and put the rest in your own order (the sliders button in the TV guide, Movies and Series). Find missing subtitles online, shift their timing and change their size from the player's Subtitles panel.",
+  "versionCode": 68,
+  "versionName": "2.11.0",
+  "notes": "Lodestar 2.11.0: voices don't match the lips? Open Audio and sync in the player and move the sound earlier or later with the left and right arrows. Lodestar remembers it for that channel, show or film, or for everything.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

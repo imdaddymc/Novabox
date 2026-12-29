@@ -35,6 +35,7 @@ the red, green, yellow or blue buttons.
 - **Audio and Subtitles** buttons in the player, and in the live menu (**Audio (2)** when a channel has a choice). The remote's own audio-language and subtitle keys open them too. The language you pick is remembered for the next videos
 - **Picture** settings: always play the best quality, match the TV's frame rate to the film, HDR output, and an optional light sharpen filter
 - **Edit categories**: hide the categories you never use and put the rest in your own order, separately for Live TV, Movies and Series. Open it with the sliders button in the TV guide or above the Movies and Series categories, or from Settings → Categories. OK hides or shows a category; ▶ reaches **Move** (▲ ▼ carry it, OK drops it) and **To top**. **Hide all** is the quick way to keep only a few, and **Reset** brings back the provider's list. Channels in hidden categories also leave All channels and channel up/down, but search still finds them. The provider's list itself isn't changed
+- **Sound timing**: when voices and lips don't match, open **Audio and sync** in the player (or the live menu) and press ◀ ▶ to move the sound earlier or later, 0.05 s at a time, up to 3 s either way; hold to go faster. You hear the change at once. It is remembered for that channel, show or film, and **Use for all channels and films** covers a TV or soundbar that is always off. It also works with Dolby sound. Multi-view doesn't use it
 - **Find subtitles online**: when a film or episode has no subtitles, open **Subtitles** in the player and choose **Find subtitles online** (from OpenSubtitles.com). If they run early or late, shift them half a second at a time; they are kept on the TV for the next time you watch. It needs a free OpenSubtitles API key, typed once in that panel or in Settings → Subtitles
 - **Subtitle size**: in the player's Subtitles panel or Settings → Subtitles. Subtitles sent as pictures keep their own size
 - Films and series by category, with posters, details, seasons and episodes. Shows a portal files under Movies are moved to the Series tab
@@ -108,6 +109,7 @@ any browser, with casting to a Chromecast or Google TV. Run it on your PC or hos
 | ![Recently added](docs/screenshots/53-recently-added.png) Recently added, newest first |![Edit categories](docs/screenshots/2.10/01-edit-categories.png) Edit categories: hide what you never watch |
 | ![Moving a category](docs/screenshots/2.10/02-moving.png) Carry a category to its new place | ![Edit button](docs/screenshots/2.10/03-movies-edit-button.png) The Edit categories button in Movies |
 | ![Find subtitles](docs/screenshots/2.10/06-find-subtitles.png) Find subtitles online | ![Subtitles panel](docs/screenshots/2.10/07-found-panel.png) Timing and size of subtitles |
+| ![Sound timing](docs/screenshots/2.11/01-sound-later.png) Sound timing, for voices that don't match the lips | |
 
 ## Using Surfshark with NovaBox
 
@@ -134,11 +136,11 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 | Search | Choose the **Search** tab, press OK on the search box and type with the on-screen keyboard |
 | Search only movies or series | **Search movies** / **Search series** is the first row of that tab's category list: press OK and type, or ▶ for the box and Voice |
 | Back | From posters or channels, goes to their category. Further down a category list, goes to the top of it; at the top, opens the tab menu. In the TV guide, returns to the channel still playing first, and the next Back goes to the categories. On the tab menu, exits the app |
-| Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio, Subtitles, Multi-view, ♥ favourite) · Back closes the menu or the player |
+| Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio and sync, Subtitles, Multi-view, ♥ favourite) · Back closes the menu or the player |
 | TV guide | Arrows move through channels and times · OK on a show that's on now watches it · OK on a later show sets or cancels a **reminder** (or watches the channel now) |
 | Multi-view | Arrows move between pictures · OK opens the picture's menu (sound, change channel, full screen, remove) or, on **+**, adds a channel · Back leaves multi-view |
 | A stream won't load | NovaBox tries 3 times (other feeds of the same Free TV channel first), then asks: **Try again** or **Close player**. ▲ ▼ still change channel |
-| Film player | OK shows the icon controls (back 10s, play/pause, forward 30s, start over, audio, subtitles, and exit on the far right; the focused one shows its name) · ◀ ▶ skip back 10s / forward 30s · ▲ from the buttons reaches the progress bar: ◀ ▶ scrub (hold to go faster), the time you'll jump to shows above the bar, OK jumps there (or it jumps when you stop), Back cancels · Back hides the controls, then closes the player |
+| Film player | OK shows the icon controls (back 10s, play/pause, forward 30s, start over, audio and sync, subtitles, and exit on the far right; the focused one shows its name) · ◀ ▶ skip back 10s / forward 30s · ▲ from the buttons reaches the progress bar: ◀ ▶ scrub (hold to go faster), the time you'll jump to shows above the bar, OK jumps there (or it jumps when you stop), Back cancels · Back hides the controls, then closes the player |
 
 ## Install on Google TV (sideload)
 

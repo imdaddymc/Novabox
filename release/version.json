@@ -1,7 +1,7 @@
 {
-  "versionCode": 63,
-  "versionName": "2.8.0",
-  "notes": "Lodestar 2.8.0: Movies and Series each have their own search at the top of the category list. Back goes to the top of a category list before opening the menu, and in the TV guide it returns to the channel still playing first.",
+  "versionCode": 64,
+  "versionName": "2.9.0",
+  "notes": "Lodestar 2.9.0: On a show's page, each episode's card now has a picture from that episode, with its number and length underneath.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

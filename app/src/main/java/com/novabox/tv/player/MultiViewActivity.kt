@@ -452,8 +452,9 @@ class MultiViewActivity : ComponentActivity() {
                 if (f.isNotEmpty()) add("Favourites" to f)
                 val r = recent.mapNotNull { x -> all.firstOrNull { it.id == x.id } }
                 if (r.isNotEmpty()) add("Recent" to r)
-                add("All channels" to all)
-                AppGraph.genres.forEach { g -> all.filter { it.genreId == g.id }.takeIf { it.isNotEmpty() }?.let { add(g.title to it) } }
+                val layout = AppGraph.categories.get(com.novabox.tv.data.CategorySection.LIVE)
+                add("All channels" to layout.channels(all))
+                layout.visible(AppGraph.genres).forEach { g -> all.filter { it.genreId == g.id }.takeIf { it.isNotEmpty() }?.let { add(g.title to it) } }
             }
         }
         var group by remember { mutableIntStateOf(0) }

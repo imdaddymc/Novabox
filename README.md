@@ -34,6 +34,9 @@ the red, green, yellow or blue buttons.
 - **Opens straight away**: your channel list and categories are saved on the TV (about 0.1 MB for a portal with 5,800 channels) and shown at once, then refreshed from the portal in the background. If the portal can't be reached, the saved lists still work
 - **Audio and Subtitles** buttons in the player, and in the live menu (**Audio (2)** when a channel has a choice). The remote's own audio-language and subtitle keys open them too. The language you pick is remembered for the next videos
 - **Picture** settings: always play the best quality, match the TV's frame rate to the film, HDR output, and an optional light sharpen filter
+- **Edit categories**: hide the categories you never use and put the rest in your own order, separately for Live TV, Movies and Series. Open it with the sliders button in the TV guide or above the Movies and Series categories, or from Settings → Categories. OK hides or shows a category; ▶ reaches **Move** (▲ ▼ carry it, OK drops it) and **To top**. **Hide all** is the quick way to keep only a few, and **Reset** brings back the provider's list. Channels in hidden categories also leave All channels and channel up/down, but search still finds them. The provider's list itself isn't changed
+- **Find subtitles online**: when a film or episode has no subtitles, open **Subtitles** in the player and choose **Find subtitles online** (from OpenSubtitles.com). If they run early or late, shift them half a second at a time; they are kept on the TV for the next time you watch. It needs a free OpenSubtitles API key, typed once in that panel or in Settings → Subtitles
+- **Subtitle size**: in the player's Subtitles panel or Settings → Subtitles. Subtitles sent as pictures keep their own size
 - Films and series by category, with posters, details, seasons and episodes. Shows a portal files under Movies are moved to the Series tab
   (categories named like "TV shows", "Web series", "Dramas"), so Movies keeps only films
 - Favourites (♥) for channels, films and series, and a separate **Watchlist** for films and series to watch later, saved on the device for each profile
@@ -102,7 +105,9 @@ any browser, with casting to a Chromecast or Google TV. Run it on your PC or hos
 | ![Live preview](docs/screenshots/37-live-preview-recent.png) Live preview, narrow categories and Remove from Recent | ![Add to watchlist](docs/screenshots/45-add-to-watchlist.png) Add to watchlist on a film's page |
 | ![Watchlist](docs/screenshots/43-watchlist-grid.png) The Watchlist at the top of Movies and Series | ![Bookmarks](docs/screenshots/46-bookmarks-in-grid.png) A bookmark marks watchlist titles |
 | ![Reminder in the guide](docs/screenshots/50-guide-reminder-bell.png) A bell marks a programme with a reminder | ![Reminder card](docs/screenshots/51-reminder-popup.png) When it starts: Watch now or Dismiss |
-| ![Recently added](docs/screenshots/53-recently-added.png) Recently added, newest first | |
+| ![Recently added](docs/screenshots/53-recently-added.png) Recently added, newest first |![Edit categories](docs/screenshots/2.10/01-edit-categories.png) Edit categories: hide what you never watch |
+| ![Moving a category](docs/screenshots/2.10/02-moving.png) Carry a category to its new place | ![Edit button](docs/screenshots/2.10/03-movies-edit-button.png) The Edit categories button in Movies |
+| ![Find subtitles](docs/screenshots/2.10/06-find-subtitles.png) Find subtitles online | ![Subtitles panel](docs/screenshots/2.10/07-found-panel.png) Timing and size of subtitles |
 
 ## Using Surfshark with NovaBox
 

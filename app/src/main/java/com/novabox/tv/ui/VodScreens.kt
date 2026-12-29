@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -86,7 +87,11 @@ import com.novabox.tv.data.WatchEntry
 @Composable
 fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     LaunchedEffect(kind) { vm.ensureCategories(kind) }
-    val cats = vm.categories[kind].orEmpty()
+    val layouts by AppGraph.categories.layouts.collectAsState()
+    val all = vm.categories[kind].orEmpty()
+    val cats = remember(all, layouts, vm.activeProfile?.id) { vm.visibleCategories(kind) }
+    // The category being looked at was hidden: go to one that shows.
+    LaunchedEffect(cats) { if (all.isNotEmpty()) vm.selectDefaultCategory(kind) }
     val cat = vm.selectedCategory[kind]
     val saved by AppGraph.watchlist.items.collectAsState()
     val favs by AppGraph.favorites.vod.collectAsState()
@@ -107,7 +112,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val showWatchlist = watchlist.isNotEmpty() || cat == WATCHLIST
     val showNew = kind == VodKind.SERIES && (fresh.isNotEmpty() || cat == NEW_EPISODES)
     // Search in this section only (2.8) is the first row; everything else follows it.
-    val j = if (cats.isNotEmpty()) 1 else 0
+    val j = if (all.isNotEmpty()) 1 else 0
     var typing by remember(kind) { mutableStateOf(false) }
     // Set when a search is submitted: focus goes to its first result once there is one.
     var toResults by remember(kind) { mutableStateOf(false) }
@@ -136,17 +141,23 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     // lands on the selected category; Back from there goes on to the tab bar (2.0.3).
     var onCategories by remember { mutableStateOf(false) }
     val backScope = androidx.compose.runtime.rememberCoroutineScope()
-    androidx.activity.compose.BackHandler(enabled = !onCategories && !vm.tabsHaveFocus && cats.isNotEmpty()) {
+    androidx.activity.compose.BackHandler(enabled = !onCategories && !vm.tabsHaveFocus && all.isNotEmpty()) {
         backScope.launch { cf.focusSelected() }
     }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.width(210.dp).fillMaxHeight().onFocusChanged { onCategories = it.hasFocus }) {
-            SectionTitle("CATEGORIES")
-            if (cats.isEmpty()) Text("Loading…", color = Palette.muted)
+        Column(Modifier.width(210.dp).fillMaxHeight().onFocusChanged { onCategories = it.hasFocus }.enterCategories(cf)) {
+            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("CATEGORIES", Modifier.weight(1f).padding(top = 10.dp))
+                // ▲ from the top of the list.
+                if (all.isNotEmpty()) RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.padding(end = 4.dp)) {
+                    vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.of(kind)))
+                }
+            }
+            if (all.isEmpty()) Text("Loading…", color = Palette.muted)
             // focusRestorer: ◀ from the posters returns to the selected category, not whichever
             // one sits beside the poster (that changed the category and made the screen jump).
             LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
-                if (cats.isNotEmpty()) item(key = AppViewModel.SEARCH) {
+                if (all.isNotEmpty()) item(key = AppViewModel.SEARCH) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = AppViewModel.SEARCH; typing = true },
                         onFocus = { vm.selectedCategory[kind] = AppViewModel.SEARCH },
@@ -198,7 +209,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     }
                 }
                 // The newest titles on the whole portal.
-                if (cats.isNotEmpty()) item(key = AppViewModel.ADDED) {
+                if (all.isNotEmpty()) item(key = AppViewModel.ADDED) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = AppViewModel.ADDED; entry.enter(AppViewModel.ADDED) },
                         onFocus = { vm.selectedCategory[kind] = AppViewModel.ADDED },
@@ -271,9 +282,20 @@ internal class CategoryFocus {
  * When the selected category has scrolled off the list, focus waits while the list scrolls back to it
  * (2.0.3: it used to land on the first category showing).
  */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun Modifier.categoryList(cf: CategoryFocus): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.enterCategories(cf).onPreviewKeyEvent { e ->
+        if (e.key != Key.Back || cf.selectedIndex <= 0) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyUp) scope.launch { cf.focusTop() }
+        true
+    }.focusGroup()
+}
+
+/** Moving into this lands on the selected category: on the list, and on the column that holds it and its buttons. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.enterCategories(cf: CategoryFocus): Modifier {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     return this.focusProperties {
         enter = {
@@ -283,10 +305,6 @@ internal fun Modifier.categoryList(cf: CategoryFocus): Modifier {
                 else -> FocusRequester.Default
             }
         }
-    }.onPreviewKeyEvent { e ->
-        if (e.key != Key.Back || cf.selectedIndex <= 0) return@onPreviewKeyEvent false
-        if (e.type == KeyEventType.KeyUp) scope.launch { cf.focusTop() }
-        true
     }.focusGroup()
 }
 

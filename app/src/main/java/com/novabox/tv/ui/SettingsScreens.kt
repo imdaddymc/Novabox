@@ -110,7 +110,12 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionTitle("NETWORK")
             NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
             Spacer(Modifier.height(20.dp))
+            SectionTitle("CATEGORIES")
+            NovaButton("Hide or reorder categories", { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }, icon = Icons.Filled.Edit)
+            Spacer(Modifier.height(20.dp))
             PictureSection()
+            Spacer(Modifier.height(20.dp))
+            SubtitleSection()
             Spacer(Modifier.height(20.dp))
             SectionTitle("DEVELOPER TOOLS")
             Text(
@@ -269,6 +274,45 @@ private fun PictureSection() {
     }
     toggle("Live preview", preview, "A small, silent picture of the channel you're on in the Live TV list. Turn it off if your provider allows only one stream at a time and the full player struggles to start.") {
         preview = !preview; st.livePreview = preview
+    }
+}
+
+/** Settings → Subtitles (2.10): their size, and the OpenSubtitles key the player's online search uses. */
+@Composable
+private fun SubtitleSection() {
+    val st = AppGraph.settings
+    val sizes = com.novabox.tv.data.SettingsStore.SUBTITLE_SIZES
+    var size by remember { mutableStateOf(st.subtitleSize) }
+    var key by remember { mutableStateOf(st.openSubsKey) }
+    var user by remember { mutableStateOf(st.openSubsUser) }
+    var pass by remember { mutableStateOf(st.openSubsPassword) }
+    var typing by remember { mutableStateOf<String?>(null) }
+    var text by remember { mutableStateOf("") }
+    SectionTitle("SUBTITLES")
+    NovaButton("Subtitle size: ${sizes[size]}", { size = (size + 1) % sizes.size; st.subtitleSize = size }, icon = Icons.Filled.Check)
+    Text("Subtitles that a channel sends as pictures keep their own size.", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+    NovaButton(if (key.isBlank()) "Add OpenSubtitles key" else "OpenSubtitles key: saved", { text = key; typing = "key" }, icon = Icons.Filled.Edit)
+    Text("Lets the player's Subtitles panel find missing subtitles online. " + com.novabox.tv.player.KEY_STEPS, fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+    if (key.isNotBlank()) {
+        NovaButton(if (user.isBlank()) "Username (optional)" else "Username: $user", { text = user; typing = "user" }, icon = Icons.Filled.Edit)
+        Spacer(Modifier.height(8.dp))
+        NovaButton(if (pass.isBlank()) "Password (optional)" else "Password: saved", { text = ""; typing = "pass" }, icon = Icons.Filled.Lock)
+        Text("Signing in to your free account allows more downloads a day. The password stays on this TV.", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
+    }
+    typing?.let { what ->
+        TextInputDialog(
+            when (what) { "key" -> "OpenSubtitles API key"; "user" -> "OpenSubtitles username"; else -> "OpenSubtitles password" }, text,
+            onValue = { text = it },
+            onDismiss = {
+                typing = null
+                when (what) {
+                    "key" -> { st.openSubsKey = text; key = st.openSubsKey }
+                    "user" -> { st.openSubsUser = text; user = st.openSubsUser }
+                    else -> if (text.isNotEmpty()) { st.openSubsPassword = text; pass = text }
+                }
+            },
+            password = what == "pass", keyboardType = if (what == "pass") KeyboardType.Password else KeyboardType.Ascii,
+        )
     }
 }
 

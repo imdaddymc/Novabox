@@ -224,5 +224,29 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("bestVariant", true)
         set(v) { prefs.edit().putBoolean("bestVariant", v).apply() }
 
-    companion object { const val SUBS_OFF = "off" }
+    /** Subtitle size: 0 small, 1 normal (the TV's own setting), 2 large, 3 extra large (2.10). */
+    var subtitleSize: Int
+        get() = prefs.getInt("subtitleSize", 1).coerceIn(0, 3)
+        set(v) { prefs.edit().putInt("subtitleSize", v.coerceIn(0, 3)).apply() }
+    /** Language last searched for on OpenSubtitles. */
+    var subsSearchLang: String
+        get() = prefs.getString("subsSearchLang", null) ?: SubLanguages.default()
+        set(v) { prefs.edit().putString("subsSearchLang", v).apply() }
+    /** The viewer's own free OpenSubtitles.com API key. */
+    var openSubsKey: String
+        get() = prefs.getString("openSubsKey", "") ?: ""
+        // Goes out as a header, which can't hold spaces or anything but plain characters.
+        set(v) { prefs.edit().putString("openSubsKey", v.filter { it in '!'..'~' }).apply() }
+    /** Optional OpenSubtitles account, for more downloads a day. It stays on this TV: never synced. */
+    var openSubsUser: String
+        get() = prefs.getString("openSubsUser", "") ?: ""
+        set(v) { prefs.edit().putString("openSubsUser", v.trim()).apply() }
+    var openSubsPassword: String
+        get() = prefs.getString("openSubsPassword", "") ?: ""
+        set(v) { prefs.edit().putString("openSubsPassword", v).apply() }
+
+    companion object {
+        const val SUBS_OFF = "off"
+        val SUBTITLE_SIZES = listOf("Small", "Normal", "Large", "Extra large")
+    }
 }

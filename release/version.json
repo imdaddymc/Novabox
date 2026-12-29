@@ -1,7 +1,7 @@
 {
-  "versionCode": 66,
-  "versionName": "2.9.2",
-  "notes": "Lodestar 2.9.2: Skip intro now learns the whole intro, so it no longer stops partway. A show that already stops early corrects itself after about two more episodes.",
+  "versionCode": 67,
+  "versionName": "2.10.0",
+  "notes": "Lodestar 2.10.0: hide the categories you never use and put the rest in your own order (the sliders button in the TV guide, Movies and Series). Find missing subtitles online, shift their timing and change their size from the player's Subtitles panel.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

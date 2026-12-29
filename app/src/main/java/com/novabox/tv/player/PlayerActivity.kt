@@ -101,6 +101,10 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.novabox.tv.data.AppGraph
+import com.novabox.tv.data.FoundSubtitles
+import com.novabox.tv.data.OpenSubtitles
+import com.novabox.tv.data.SubParser
+import com.novabox.tv.data.SubQuery
 import com.novabox.tv.data.Channel
 import com.novabox.tv.data.EpgEntry
 import com.novabox.tv.data.PlayRequest
@@ -366,6 +370,7 @@ class PlayerActivity : ComponentActivity() {
             .build()
         player.playWhenReady = true
         val settings = AppGraph.settings
+        subtitleSize = settings.subtitleSize
         player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters, settings.audioLang, settings.subtitleLang)
             .buildUpon().setForceHighestSupportedBitrate(settings.bestQuality)
             .apply { maxVideoSize(AppGraph.client?.profile?.resolution)?.let { (w, h) -> setMaxVideoSize(w, h) } }
@@ -445,6 +450,22 @@ class PlayerActivity : ComponentActivity() {
 
     /** The stream's audio and subtitle tracks, for the track panels. */
     private var tracks by mutableStateOf(Tracks.EMPTY)
+
+    /** Subtitle size (2.10), changeable from the Subtitles panel while something plays. */
+    private var subtitleSize by mutableIntStateOf(1)
+
+    /** Subtitles found online for the film or episode playing; [FoundSubtitles.Found.on] says if they show. */
+    private var found by mutableStateOf<FoundSubtitles.Found?>(null)
+
+    private fun changeFound(f: FoundSubtitles.Found) {
+        found = f
+        vodReq?.let { AppGraph.subtitles.update(it.key, f.shiftMs, f.on) }
+    }
+
+    /** The stream's own subtitles off while found ones show, without forgetting the language picked. */
+    private fun muteOwnSubtitles() {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    }
 
     /** The film or episode playing, for saving where the user stopped. */
     private var vodReq: PlayRequest.Vod? = null
@@ -532,6 +553,7 @@ class PlayerActivity : ComponentActivity() {
             // While the controls or the info bar are up, subtitles move above them instead of hiding behind.
             update = {
                 it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                it.subtitleView?.applySize(subtitleSize)
                 it.subtitleView?.setBottomPaddingFraction(if (liftSubtitles) 0.36f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
             },
             modifier = modifier.fillMaxSize(),
@@ -704,6 +726,17 @@ class PlayerActivity : ComponentActivity() {
         // Best version: better copies of this film the portal also carries ("… - 4K"), tried first.
         var copies by remember { mutableStateOf<List<String>>(emptyList()) }
         var copyIndex by remember { mutableIntStateOf(0) }
+        // Subtitles found online earlier for this film or episode come back with it.
+        LaunchedEffect(req) {
+            // The last episode's found ones had switched the stream's own off: back to what was picked.
+            if (found?.on == true) {
+                val picked = req.item?.id?.let { ShowTracks.get(this@PlayerActivity, it).second } ?: AppGraph.settings.subtitleLang
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, picked == SettingsStore.SUBS_OFF).build()
+            }
+            found = null
+            val f = withContext(Dispatchers.IO) { AppGraph.subtitles.load(req.key) }
+            if (f != null) { found = f; if (f.on) muteOwnSubtitles() }
+        }
         var fixStep by remember { mutableIntStateOf(0) }
         LaunchedEffect(req) {
             try {
@@ -711,6 +744,7 @@ class PlayerActivity : ComponentActivity() {
                 req.item?.id?.let { id ->
                     val (a, t) = ShowTracks.get(this@PlayerActivity, id)
                     if (a != null || t != null) player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters, a, t)
+                    if (found?.on == true) muteOwnSubtitles()
                 }
                 val saved = req.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }
                 val startAt = req.startAtMs ?: saved?.takeIf { it.inProgress }?.positionMs ?: 0L
@@ -878,6 +912,7 @@ class PlayerActivity : ComponentActivity() {
                 }
         ) {
             androidx.compose.runtime.key(forceSurface) { Video(useController = false, texture = !hdrSurface && !forceSurface, liftSubtitles = controls) }
+            found?.takeIf { it.on && it.lines.isNotEmpty() }?.let { f -> FoundSubtitlesOverlay(f, subtitleSize, lifted = controls && panel == null) { player.currentPosition } }
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
             status?.let {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -988,53 +1023,95 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun TrackPanel(type: Int, onClose: () -> Unit) {
         val options = trackOptions(tracks, type)
+        val subs = type == C.TRACK_TYPE_TEXT
+        // Films and episodes can look for subtitles online; live channels only have their own.
+        val vod = vodReq?.takeIf { subs }
+        var finding by remember(type) { mutableStateOf(false) }
         val first = remember { FocusRequester() }
-        LaunchedEffect(type) { delay(60); runCatching { first.requestFocus() } }
-        val focusIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
+        LaunchedEffect(type, finding) { delay(60); runCatching { first.requestFocus() } }
         Column(
-            Modifier.width(400.dp).fillMaxHeight().background(Color(0xF0111641)).padding(24.dp).onBackKey(onClose)
+            Modifier.width(400.dp).fillMaxHeight().background(Color(0xF0111641)).padding(24.dp).onBackKey { if (finding) finding = false else onClose() }
         ) {
-            Text(if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(if (finding) "Find subtitles" else if (subs) "Subtitles" else "Audio", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
-                if (type == C.TRACK_TYPE_AUDIO) "Lodestar picks this language first next time." else "Your choice is used for the next videos too.",
+                if (finding) "From OpenSubtitles.com. Pick the closest match." else if (subs) "Your choice is used for the next videos too." else "Lodestar picks this language first next time.",
                 fontSize = 13.sp, color = Palette.muted,
             )
             Spacer(Modifier.height(14.dp))
-            if (options.isEmpty() || (type == C.TRACK_TYPE_AUDIO && options.size < 2)) {
-                Text(
-                    if (type == C.TRACK_TYPE_AUDIO) "This stream has only one audio track." else "This stream has no subtitles.",
-                    color = Palette.muted, fontSize = 15.sp,
-                )
+            if (finding && vod != null) {
+                FindSubtitles(remember(vod) { SubQuery.of(vod) }, remember { OpenSubtitles(AppGraph.settings) }) { label, text ->
+                    AppGraph.subtitles.save(vod.key, label, text)
+                    found = FoundSubtitles.Found(label, SubParser.parse(text), 0, true)
+                    muteOwnSubtitles()
+                    onClose()
+                }
+                return@Column
+            }
+            if (!subs && options.size < 2) {
+                Text("This stream has only one audio track.", color = Palette.muted, fontSize = 15.sp)
                 Spacer(Modifier.height(14.dp))
                 NovaButton("Close", onClose, Modifier.focusRequester(first))
                 return@Column
             }
+            val f = found?.takeIf { vod != null }
+            val showing = f?.on == true
+            if (subs && options.isEmpty() && f == null) Text(if (vod != null) "This video has no subtitles of its own." else "This channel has no subtitles.", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+            fun pick(o: TrackOption) {
+                if (f != null && f.on) changeFound(f.copy(on = false))
+                // The sound restarts from here: the intro/credits listener must know where it is.
+                skipTap.jumpTo(player.currentPosition)
+                applyTrack(player, type, o)
+                if (!subs) o.lang?.let { AppGraph.settings.audioLang = it }
+                else if (o.lang != null) AppGraph.settings.subtitleLang = o.lang
+                // …and for this show or film in particular.
+                val showId = vodReq?.item?.id
+                if (showId != null && o.lang != null) ShowTracks.save(this@PlayerActivity, showId, type, o.lang)
+                // Also for the next channel or episode in this player, not only the next time it opens.
+                player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters,
+                    if (!subs) o.lang else null, if (subs) o.lang else null)
+                onClose()
+            }
+            val focusIndex = if (showing) -1 else options.indexOfFirst { it.selected }.coerceAtLeast(0)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                 itemsIndexed(options) { i, o ->
-                    FocusSurface(
-                        onClick = {
-                            // The sound restarts from here: the intro/credits listener must know where it is.
-                            skipTap.jumpTo(player.currentPosition)
-                            applyTrack(player, type, o)
-                            if (type == C.TRACK_TYPE_AUDIO) o.lang?.let { AppGraph.settings.audioLang = it }
-                            else if (o.lang != null) AppGraph.settings.subtitleLang = o.lang
-                            // …and for this show or film in particular.
-                            val showId = vodReq?.item?.id
-                            if (showId != null && o.lang != null) ShowTracks.save(this@PlayerActivity, showId, type, o.lang)
-                            // Also for the next channel or episode in this player, not only the next time it opens.
-                            player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters,
-                                if (type == C.TRACK_TYPE_AUDIO) o.lang else null, if (type == C.TRACK_TYPE_TEXT) o.lang else null)
-                            onClose()
-                        },
-                        selected = o.selected, focusedScale = 1.02f,
-                        modifier = Modifier.fillMaxWidth().then(if (i == focusIndex) Modifier.focusRequester(first) else Modifier),
-                    ) { _ ->
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(o.label, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (o.selected) Text("✓", color = Palette.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    // While found ones show, the stream's own are switched off, but "Off" isn't what's on.
+                    PanelRow(o.label, o.selected && !showing, if (i == focusIndex) first else null) { pick(o) }
+                }
+                if (subs) {
+                    if (f != null) {
+                        if (options.isEmpty()) item(key = "off") { PanelRow("Off", !f.on, if (!f.on) first else null) { changeFound(f.copy(on = false)); onClose() } }
+                        item(key = "found") { PanelRow(f.label, f.on, if (f.on) first else null) { muteOwnSubtitles(); changeFound(f.copy(on = true)); onClose() } }
+                        if (f.on) item(key = "timing") {
+                            Column(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 6.dp)) {
+                                Text("Timing: ${shiftLabel(f.shiftMs)}", fontSize = 14.sp, color = Palette.muted, modifier = Modifier.padding(bottom = 8.dp))
+                                Row(horizontalArrangement = RowGap) {
+                                    NovaButton("Earlier", { changeFound(f.copy(shiftMs = f.shiftMs - 500)) })
+                                    NovaButton("Later", { changeFound(f.copy(shiftMs = f.shiftMs + 500)) })
+                                }
+                            }
+                        }
+                    }
+                    if (vod != null) item(key = "find") {
+                        PanelRow(if (f == null) "Find subtitles online" else "Find other subtitles", false, if (options.isEmpty() && f == null) first else null) { finding = true }
+                    }
+                    item(key = "size") {
+                        PanelRow("Size: ${SettingsStore.SUBTITLE_SIZES[subtitleSize]}", false, if (options.isEmpty() && vod == null) first else null) {
+                            subtitleSize = (subtitleSize + 1) % SettingsStore.SUBTITLE_SIZES.size
+                            AppGraph.settings.subtitleSize = subtitleSize
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /** One line of the Audio or Subtitles panel. */
+    @Composable
+    private fun PanelRow(label: String, selected: Boolean, focus: FocusRequester?, onClick: () -> Unit) {
+        FocusSurface(onClick, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier), selected = selected, focusedScale = 1.02f) { _ ->
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (selected) Text("✓", color = Palette.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

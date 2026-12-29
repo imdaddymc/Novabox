@@ -25,6 +25,12 @@ object AppGraph {
     lateinit var reminders: ReminderStore
         private set
 
+    /** Hidden and reordered categories (2.10). */
+    lateinit var categories: CategoryStore
+        private set
+    lateinit var subtitles: FoundSubtitles
+        private set
+
     lateinit var appContext: Context
         private set
 
@@ -44,6 +50,8 @@ object AppGraph {
         favorites = FavoritesStore(app)
         watchlist = WatchlistStore(app)
         settings = SettingsStore(app)
+        categories = CategoryStore(app) { profiles.active }
+        subtitles = FoundSubtitles(app)
         watch = WatchStore(app)
         episodes = EpisodeTracker(app)
         // A watchlist film watched to the end leaves the watchlist; offer to keep it as a favourite.

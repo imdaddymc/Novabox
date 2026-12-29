@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                         if (saved is com.novabox.tv.data.LastWatched.Saved.Live && !saved.direct) {
                             kotlinx.coroutines.withTimeoutOrNull(20_000) { androidx.compose.runtime.snapshotFlow { vm.channels }.first { it.isNotEmpty() } }
                         }
-                        val req = vm.resumeRequest(saved, com.novabox.tv.data.AppGraph.profiles.activeId, vm.channels) ?: return@LaunchedEffect
+                        val req = vm.resumeRequest(saved, com.novabox.tv.data.AppGraph.profiles.activeId, (saved as? com.novabox.tv.data.LastWatched.Saved.Live)?.let { vm.zapList(it.channel.id) } ?: vm.channels) ?: return@LaunchedEffect
                         if (home == Route.Home && vm.route == Route.Home && homePick == null) {
                             vm.showToast("Picking up where you left off")
                             play(req)
@@ -152,6 +152,7 @@ private fun AppRoot(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () 
             is Route.EditProfile -> ProfileEditScreen(vm, r.profile, r.firstRun)
             is Route.Error -> ErrorScreen(vm, r.message)
             Route.NetworkCheck -> NetworkCheckScreen(vm)
+            is Route.EditCategories -> EditCategoriesScreen(vm, r.section)
         }
     }
 }

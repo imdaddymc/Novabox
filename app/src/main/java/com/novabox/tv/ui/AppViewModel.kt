@@ -36,6 +36,8 @@ sealed interface Route {
     data class EditProfile(val profile: Profile?, val firstRun: Boolean = false) : Route
     data class Error(val message: String) : Route
     data object NetworkCheck : Route
+    /** Hide and reorder categories (2.10), opened on [section]. */
+    data class EditCategories(val section: com.novabox.tv.data.CategorySection) : Route
 }
 
 enum class HomeTab(val label: String) { LIVE("TV Guide"), MOVIES("Movies"), SERIES("Series"), FAVORITES("Favourites"), FREE_TV("Free TV"), SEARCH("Search"), DEBRID("Debrid"), SETTINGS("Settings") }
@@ -305,8 +307,11 @@ class AppViewModel : ViewModel() {
 
     // ------------------------------------------------------------- live
 
+    /** The channels ▲ ▼ go through when [id] is opened on its own: hidden categories left out, unless it's in one. */
+    fun zapList(id: String): List<Channel> = channelsFor(null).takeIf { l -> l.any { it.id == id } } ?: channels
+
     fun channelsFor(genreId: String?): List<Channel> = when (genreId) {
-        null, GUIDE -> channels
+        null, GUIDE -> AppGraph.categories.get(com.novabox.tv.data.CategorySection.LIVE).channels(channels)
         FAVS -> AppGraph.favorites.channels.value.mapNotNull { f -> channels.firstOrNull { it.id == f.id } }
         RECENT -> AppGraph.recent.channels.value.mapNotNull { r -> channels.firstOrNull { it.id == r.id } }
         else -> channels.filter { it.genreId == genreId }
@@ -451,13 +456,17 @@ class AppViewModel : ViewModel() {
         }
     }
 
-    private fun selectDefaultCategory(kind: VodKind) {
-        val cats = categories[kind].orEmpty()
+    /** [kind]'s categories as the viewer arranged them, without the hidden ones. */
+    fun visibleCategories(kind: VodKind): List<Genre> =
+        AppGraph.categories.get(com.novabox.tv.data.CategorySection.of(kind)).visible(categories[kind].orEmpty())
+
+    internal fun selectDefaultCategory(kind: VodKind) {
+        val cats = visibleCategories(kind)
         val sel = selectedCategory[kind]
         // Continue watching and Watchlist ("__…") aren't portal categories: keep them selected.
         if (sel?.startsWith("__") == true) return
         if (sel == null || cats.none { it.id == sel }) {
-            selectedCategory[kind] = cats.firstOrNull { it.id == "*" }?.id ?: cats.firstOrNull()?.id ?: "*"
+            selectedCategory[kind] = cats.firstOrNull { it.id == "*" }?.id ?: cats.firstOrNull()?.id ?: if (categories[kind].isNullOrEmpty()) "*" else ADDED // all hidden
         }
     }
 

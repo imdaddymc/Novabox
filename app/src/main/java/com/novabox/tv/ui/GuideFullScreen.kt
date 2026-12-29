@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
@@ -77,22 +78,24 @@ fun GuideFullScreen(
 ) {
     val favs by AppGraph.favorites.channels.collectAsState()
     val recent by AppGraph.recent.channels.collectAsState()
-    val categories = remember(vm.genres, vm.channels, favs, recent) {
+    val layouts by AppGraph.categories.layouts.collectAsState()
+    val categories = remember(vm.genres, vm.channels, favs, recent, layouts) {
         buildList {
             add(GuideCategory(null, "All channels"))
             if (favs.any { f -> vm.channels.any { it.id == f.id } }) add(GuideCategory(AppViewModel.FAVS, "Favourites"))
             if (recent.any { r -> vm.channels.any { it.id == r.id } }) add(GuideCategory(AppViewModel.RECENT, "Recent"))
-            vm.genres.filter { g -> vm.channels.any { it.genreId == g.id } }.forEach { add(GuideCategory(it.id, it.title)) }
+            AppGraph.categories.get(com.novabox.tv.data.CategorySection.LIVE).visible(vm.genres).filter { g -> vm.channels.any { it.genreId == g.id } }.forEach { add(GuideCategory(it.id, it.title)) }
         }
     }
     if (categories.none { it.id == vm.guideGenre }) vm.guideGenre = null
-    val list = remember(vm.guideGenre, vm.channels, favs, recent) { vm.channelsFor(vm.guideGenre) }
+    val list = remember(vm.guideGenre, vm.channels, favs, recent, layouts) { vm.channelsFor(vm.guideGenre) }
     val entry = remember { FocusRequester() }
     val selectedFr = remember { FocusRequester() }
     val backFr = remember { FocusRequester() }
     val jump = remember { GuideJump() }
     var inGuide by remember { mutableStateOf(false) }
     var inCategories by remember { mutableStateOf(false) }
+    var onLastButton by remember { mutableStateOf(false) }
     val topFr = remember { FocusRequester() }
     // Back has just taken the viewer to the channel playing: the next Back in the guide goes on to the
     // categories instead of round again. Any other key in the guide is browsing, and resets it.
@@ -129,7 +132,7 @@ fun GuideFullScreen(
     fun toChannel(c: com.novabox.tv.data.Channel) {
         returnedToChannel = true
         val from = (com.novabox.tv.data.PlaybackHolder.request as? PlayRequest.Live)?.takeIf { !it.direct }?.channels
-        val channels = listOfNotNull(from, vm.channels).firstOrNull { l -> l.any { it.id == c.id } } ?: listOf(c)
+        val channels = listOfNotNull(from, vm.channelsFor(null), vm.channels).firstOrNull { l -> l.any { it.id == c.id } } ?: listOf(c)
         onPlay(PlayRequest.Live(channels, channels.indexOfFirst { it.id == c.id }))
     }
     fun back() {
@@ -160,6 +163,8 @@ fun GuideFullScreen(
         Column(
             Modifier.width(220.dp).fillMaxHeight().onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                // Along the round buttons ▶ goes to the next one; past the last it goes to the guide like everywhere else (2.10).
+                if (!inCategories && !onLastButton) return@onPreviewKeyEvent false
                 runCatching { (if (vm.guideQuery.isNotBlank()) resultsFr else entry).requestFocus() }.isSuccess
             },
         ) {
@@ -184,9 +189,10 @@ fun GuideFullScreen(
                 RoundButton(Icons.Filled.Refresh, "Refresh guide") { vm.refreshGuide(list); vm.showToast("Updating the guide…") }
                 val last = recent.firstNotNullOfOrNull { r -> vm.channels.firstOrNull { it.id == r.id } }
                 RoundButton(Icons.Filled.History, "Last channel") {
-                    if (last != null) onPlay(PlayRequest.Live(vm.channels, vm.channels.indexOf(last).coerceAtLeast(0)))
+                    if (last != null) vm.zapList(last.id).let { l -> onPlay(PlayRequest.Live(l, l.indexOf(last).coerceAtLeast(0))) }
                     else vm.showToast("No channel watched yet")
                 }
+                RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.onFocusChanged { onLastButton = it.isFocused }) { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }
             }
             SectionTitle("CATEGORIES", Modifier.padding(top = 20.dp, start = 4.dp))
             LazyColumn(

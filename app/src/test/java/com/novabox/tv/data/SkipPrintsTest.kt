@@ -100,7 +100,7 @@ class SkipPrintsTest {
         assertNull(show.intro); assertEquals(1, show.introSamples.size)
         show = SkipPrints.learn(show, SkipPrints.Heard("e2", ep(2, 72.5), null, false, false))
         val print = assertNotNull(show.intro).let { show.intro!! }
-        assertTrue(show.introSamples.isEmpty())
+        assertEquals(2, show.introSamples.size)
         assertTrue(abs(SkipPrints.msOf(print.size) / 1000.0 - 30) < 2)
 
         // Episode 3, heard only up to 8 s into its intro (it starts at 20 s): already recognised.
@@ -130,6 +130,54 @@ class SkipPrintsTest {
         var show = SkipPrints.Show(intro = IntArray(400) { it })
         repeat(3) { show = SkipPrints.learn(show, SkipPrints.Heard("e$it", SkipPrints.blank(100), null, introFound = false, outroFound = false)) }
         assertNull(show.intro)
+    }
+
+    /** A 90 s opening at [at] s; [heard] says which seconds were listened to. */
+    private val opening = music(90.0, 16000, 70)
+    private fun watched(n: Int, at: Double, heard: (Double) -> Boolean = { true }): SkipPrints.Heard {
+        val frames = SkipPrints.frameOf(200_000)
+        val c = codes(episode(16000, at, opening, 16000, 200.0, 500L + n, 0.003, 1f), 16000, frames)
+        for (i in c.indices) if (!heard(SkipPrints.msOf(i) / 1000.0)) c[i] = SkipPrints.UNHEARD
+        return SkipPrints.Heard("e$n", c, null, false, false)
+    }
+    private fun found(h: SkipPrints.Heard) = SkipPrints.Heard(h.episode, h.intro, null, true, false)
+    private fun seconds(print: IntArray?) = SkipPrints.msOf(print!!.size) / 1000.0
+    /** Where Skip intro lands in an episode heard up to [upTo] s. */
+    private fun landsAt(print: IntArray, h: SkipPrints.Heard, upTo: Int): Double {
+        val m = SkipPrints.longestCommon(h.intro!!, SkipPrints.Index(print), SkipPrints.MIN_DETECT, aUpTo = SkipPrints.frameOf(upTo * 1000L))!!
+        return SkipPrints.msOf(m.aStart + print.size - m.bStart) / 1000.0
+    }
+
+    @Test fun anOpeningJumpedThroughIsStillLearnedWhole() {
+        // Episode 1: 30 s forward, twice, in the opening (it runs from 40 to 130 s).
+        val e1 = watched(1, 40.0) { it < 50 || it in 80.0..85.0 || it > 115 }
+        val e2 = watched(2, 60.0)
+        val show = SkipPrints.learn(SkipPrints.learn(SkipPrints.Show(), e1), e2)
+        assertEquals(90.0, seconds(show.intro), 2.0)
+        assertEquals(110.0, landsAt(show.intro!!, watched(3, 20.0), 28), 1.5)
+    }
+
+    @Test fun aHalfKnownIntroGrowsWhenEpisodesAreSkippedWithIt() {
+        // What 2.9.1 could learn: only the first 35 s of the opening, kept for good.
+        val part = watched(1, 40.0).intro!!.copyOfRange(SkipPrints.frameOf(40_000), SkipPrints.frameOf(75_000))
+        var show = SkipPrints.Show(intro = part)
+        // Skip intro pressed after 6 s each time lands 35 s in, and the rest is watched.
+        show = SkipPrints.learn(show, found(watched(2, 30.0) { it < 36 || it > 65 }))
+        assertEquals(35.0, seconds(show.intro), 0.1)
+        show = SkipPrints.learn(show, found(watched(3, 55.0) { it < 61 || it > 90 }))
+        assertEquals(90.0, seconds(show.intro), 2.0)
+        assertEquals(110.0, landsAt(show.intro!!, watched(4, 20.0), 28), 1.5)
+        // It stays that way: later episodes, skipped right to the end, don't change it.
+        repeat(3) { n -> show = SkipPrints.learn(show, found(watched(5 + n, 20.0 + n * 7) { it < 26 + n * 7 || it > 110 + n * 7 })) }
+        assertEquals(90.0, seconds(show.intro), 3.0)
+        assertTrue(SkipPrints.decode(SkipPrints.encode(show))!!.intro!!.contentEquals(show.intro!!))
+    }
+
+    @Test fun talkingOverTheOpeningDoesNotCutIt() {
+        val talk = watched(1, 40.0); val noise = SkipPrints.blank(SkipPrints.frameOf(5_000), 3)
+        noise.copyInto(talk.intro!!, SkipPrints.frameOf(80_000))
+        val show = SkipPrints.learn(SkipPrints.learn(SkipPrints.Show(), talk), watched(2, 60.0))
+        assertEquals(90.0, seconds(show.intro), 2.0)
     }
 
     @Test fun cost() {

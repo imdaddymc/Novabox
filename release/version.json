@@ -1,7 +1,7 @@
 {
-  "versionCode": 65,
-  "versionName": "2.9.1",
-  "notes": "Lodestar 2.9.1: Check for updates is now at the top of the list in Settings.",
+  "versionCode": 66,
+  "versionName": "2.9.2",
+  "notes": "Lodestar 2.9.2: Skip intro now learns the whole intro, so it no longer stops partway. A show that already stops early corrects itself after about two more episodes.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

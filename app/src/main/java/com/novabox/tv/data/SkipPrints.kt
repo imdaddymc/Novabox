@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * Audio fingerprints for finding a show's intro and end credits by ear.
  *
- * While an episode plays, the sound of its first and last five minutes is turned into one 32-bit
+ * While an episode plays, the sound of its first eight and last five minutes is turned into one 32-bit
  * code every 32 ms (how the loudness of 33 bands between 300 and 2,000 Hz rises and falls, in the
  * style of Haitsma and Kalker). When two episodes of a show share a long enough stretch of codes,
  * that stretch is the intro (at the start) or the credits (at the end). Nothing is uploaded and
@@ -27,6 +27,11 @@ object SkipPrints {
     const val FRAME_MS = HOP * 1000 / RATE // 32
     const val REGION_MS = 300_000L
     const val REGION_FRAMES = (REGION_MS / FRAME_MS).toInt() // 9375
+    /** The start of an episode listened to: long enough for an opening that follows a long first scene. */
+    const val INTRO_MS = 480_000L
+    const val INTRO_FRAMES = (INTRO_MS / FRAME_MS).toInt() // 15000
+    /** Stands for a moment nobody listened to (jumped over). Real codes are never this. */
+    const val UNHEARD = 0
     private const val BANDS = 33
     private const val LOW_HZ = 300.0
     private const val HIGH_HZ = 2000.0
@@ -40,7 +45,7 @@ object SkipPrints {
     fun frameOf(ms: Long) = (ms / FRAME_MS).toInt()
     fun msOf(frame: Int) = frame.toLong() * FRAME_MS
 
-    /** Codes for regions not heard yet: random, so they never match anything. */
+    /** Random codes, which never match anything. */
     fun blank(size: Int = REGION_FRAMES, seed: Long = System.nanoTime()): IntArray {
         val r = java.util.Random(seed)
         return IntArray(size) { r.nextInt() }
@@ -98,7 +103,8 @@ object SkipPrints {
                     val d = (cur[b] - cur[b + 1]) - (p[b] - p[b + 1])
                     if (d > 0) code = code or (1 shl b)
                 }
-                onFrame(frame, if (quiet) noise.nextInt() else code)
+                if (quiet) code = noise.nextInt()
+                onFrame(frame, if (code == UNHEARD) 1 else code)
             }
             prev = (p ?: DoubleArray(BANDS)).also { cur.copyInto(it) }
             prevFrame = frame
@@ -196,8 +202,11 @@ object SkipPrints {
 
     // ------------------------------------------------------------ matching
 
-    /** [a] frames [aStart, aStart+length) sound like [b] frames from [bStart]. */
-    data class Match(val aStart: Int, val bStart: Int, val length: Int)
+    /**
+     * [a] frames [aStart, aStart+length) sound like [b] frames from [bStart]. [heard] of them were
+     * listened to in both; the rest were jumped over in one, between two pieces that do match.
+     */
+    data class Match(val aStart: Int, val bStart: Int, val length: Int, val heard: Int = length)
 
     /** Finds where pieces of [b] turn up, by looking up each half of every code. Build once per print. */
     class Index(val codes: IntArray) {
@@ -207,6 +216,7 @@ object SkipPrints {
         internal val nextLo = IntArray(codes.size)
         init {
             for (j in codes.indices.reversed()) {
+                if (codes[j] == UNHEARD) continue
                 val h = codes[j] ushr 16; val l = codes[j] and 0xFFFF
                 nextHi[j] = headHi[h]; headHi[h] = j
                 nextLo[j] = headLo[l]; headLo[l] = j
@@ -228,13 +238,15 @@ object SkipPrints {
     private const val WINDOW_BITS = WINDOW * 32 * 40 / 100
     /** Up to 2 s of disagreement (a sound effect over the music) doesn't break a match. */
     private const val GAP = 2_000 / FRAME_MS
+    /** Between two solid pieces (4 s each), up to 6 s may differ: talking over the opening, say. */
+    private const val LONG_GAP = 6_000 / FRAME_MS
 
-    /** The longest stretch [a] and [b] share, at least [minFrames] long; null when there is none. */
+    /** The longest stretch [a] and [b] share, with at least [minFrames] heard in both; null when there is none. */
     fun longestCommon(a: IntArray, b: Index, minFrames: Int = MIN_LEARN, aUpTo: Int = a.size): Match? {
         val bs = b.codes
         val size = aUpTo + bs.size
         val votes = IntArray(size)
-        for (i in 0 until aUpTo) b.each(a[i]) { j -> votes[j - i + aUpTo]++ }
+        for (i in 0 until aUpTo) if (a[i] != UNHEARD) b.each(a[i]) { j -> votes[j - i + aUpTo]++ }
         // The few offsets with the most votes, neighbours counted together.
         val picks = ArrayList<Int>()
         repeat(4) {
@@ -249,33 +261,54 @@ object SkipPrints {
         var found: Match? = null
         for (p in picks) for (d in (p - 1)..(p + 1)) {
             val m = runAt(a, bs, d - aUpTo, aUpTo) ?: continue
-            if (m.length >= minFrames && (found == null || m.length > found.length)) found = m
+            if (m.heard >= minFrames && (found == null || m.heard > found.heard)) found = m
         }
         return found
     }
 
     fun longestCommon(a: IntArray, b: IntArray, minFrames: Int = MIN_LEARN) = longestCommon(a, Index(b), minFrames)
 
-    /** The longest matching run with [b] shifted by [shift] (a[i] lines up with b[i + shift]). */
+    /**
+     * The longest matching run with [b] shifted by [shift] (a[i] lines up with b[i + shift]).
+     * A moment not heard in one of them says nothing either way, so an opening the viewer jumped
+     * through still counts as one stretch when the pieces around the jump line up.
+     */
     private fun runAt(a: IntArray, b: IntArray, shift: Int, aUpTo: Int): Match? {
         val from = maxOf(0, -shift)
         val to = minOf(aUpTo, b.size - shift)
         if (to - from < WINDOW) return null
-        val err = IntArray(to - from) { Integer.bitCount(a[from + it] xor b[from + it + shift]) }
+        // known[k]: how many of the first k moments were heard in both.
+        val known = IntArray(to - from + 1)
+        val err = IntArray(to - from) {
+            val x = a[from + it]; val y = b[from + it + shift]
+            val both = x != UNHEARD && y != UNHEARD
+            known[it + 1] = known[it] + if (both) 1 else 0
+            if (both) Integer.bitCount(x xor y) else 16
+        }
+        // Pieces that match, as first and last (exclusive) moment.
+        val pieces = ArrayList<IntArray>()
         var sum = 0
         for (k in 0 until WINDOW) sum += err[k]
-        var bestStart = -1; var bestEnd = -1
-        var runStart = -1; var lastGood = -1
         for (k in 0..err.size - WINDOW) {
             if (k > 0) sum += err[k + WINDOW - 1] - err[k - 1]
-            if (sum <= WINDOW_BITS) {
-                if (runStart < 0 || k - lastGood > GAP) runStart = k
-                lastGood = k
-                if (lastGood - runStart > bestEnd - bestStart) { bestStart = runStart; bestEnd = lastGood }
-            }
+            if (sum > WINDOW_BITS) continue
+            val p = pieces.lastOrNull()
+            if (p != null && (k <= p[1] || known[k] - known[p[1]] <= GAP)) p[1] = k + WINDOW
+            else pieces += intArrayOf(k, k + WINDOW)
         }
-        if (bestStart < 0) return null
-        return Match(from + bestStart, from + bestStart + shift, bestEnd - bestStart + WINDOW)
+        fun heard(p: IntArray) = known[p[1]] - known[p[0]]
+        var best: IntArray? = null
+        var run: IntArray? = null
+        var lastPiece = 0
+        for (p in pieces) {
+            val r = run
+            if (r != null && known[p[0]] - known[r[1]] <= LONG_GAP && lastPiece >= MIN_DETECT && heard(p) >= MIN_DETECT) r[1] = p[1]
+            else run = p.copyOf()
+            lastPiece = heard(p)
+            if (best == null || heard(run!!) > heard(best)) best = run!!.copyOf()
+        }
+        val m = best ?: return null
+        return Match(from + m[0], from + m[0] + shift, m[1] - m[0], heard(m))
     }
 
     // ------------------------------------------------------------ learning and storage
@@ -314,9 +347,13 @@ object SkipPrints {
             if (s.outroMisses >= 3) s = s.copy(outro = null, outroMisses = 0)
         }
         if (s.intro == null && h.intro != null) {
-            val (print, samples) = learnPart(h.episode, h.intro, s.introSamples)
-            s = s.copy(intro = print, introSamples = samples)
+            val (print, _) = learnPart(h.episode, h.intro, s.introSamples)
+            s = s.copy(intro = print)
+        } else if (h.intro != null && h.introFound) {
+            s = s.copy(intro = grow(s.intro!!, h.episode, h.intro, s.introSamples))
         }
+        // The latest episodes are kept even once the intro is known, so it can still grow.
+        if (h.intro != null) s = s.copy(introSamples = keep(h.episode, h.intro, s.introSamples))
         if (s.outro == null && h.outro != null) {
             val (print, samples) = learnPart(h.episode, h.outro, s.outroSamples)
             s = s.copy(outro = print, outroSamples = samples)
@@ -324,15 +361,46 @@ object SkipPrints {
         return s
     }
 
+    /**
+     * A known intro may be only part of the real one: the episodes it was learned from can have been
+     * jumped through or joined late. When this episode and an earlier one share a longer stretch
+     * around it, that becomes the intro.
+     */
+    private fun grow(print: IntArray, episode: String, codes: IntArray, samples: List<Sample>): IntArray {
+        var best = print
+        val known = Index(print)
+        for (other in samples.asReversed()) {
+            if (other.episode == episode) continue
+            val m = longestCommon(codes, other.codes) ?: continue
+            if (m.length <= best.size + WINDOW || m.length > MAX_LEARN) continue
+            val longer = pieceOf(m, codes, other.codes)
+            // It must hold all of what is known (a second of slack), not just touch it.
+            val at = longestCommon(longer, known, MIN_DETECT) ?: continue
+            val start = at.aStart - at.bStart
+            if (start < -WINDOW || start + print.size > longer.size + WINDOW) continue
+            for (i in longer.indices) if (longer[i] == UNHEARD) longer[i] = print.getOrElse(i - start) { UNHEARD }
+            best = longer
+        }
+        return best
+    }
+
+    /** The shared stretch, with what was jumped over in [a] taken from [b]. */
+    private fun pieceOf(m: Match, a: IntArray, b: IntArray) = IntArray(m.length) { i ->
+        a[m.aStart + i].let { if (it != UNHEARD) it else b[m.bStart + i] }
+    }
+
     private fun learnPart(episode: String, codes: IntArray, samples: List<Sample>): Pair<IntArray?, List<Sample>> {
         for (other in samples.asReversed()) {
             if (other.episode == episode) continue
             val m = longestCommon(codes, other.codes) ?: continue
-            if (m.length in MIN_LEARN..MAX_LEARN) return codes.copyOfRange(m.aStart, m.aStart + m.length) to emptyList()
+            if (m.length in MIN_LEARN..MAX_LEARN) return pieceOf(m, codes, other.codes) to emptyList()
         }
-        // Keep the two latest episodes to compare the next one with.
-        return null to (samples.filter { it.episode != episode } + Sample(episode, codes)).takeLast(2)
+        return null to keep(episode, codes, samples)
     }
+
+    /** The two latest episodes, to compare the next one with. */
+    private fun keep(episode: String, codes: IntArray, samples: List<Sample>) =
+        (samples.filter { it.episode != episode } + Sample(episode, codes)).takeLast(2)
 
     fun encode(s: Show): ByteArray {
         val b = ByteArrayOutputStream()
@@ -352,7 +420,7 @@ object SkipPrints {
     fun decode(bytes: ByteArray): Show? = runCatching {
         DataInputStream(ByteArrayInputStream(bytes)).use { i ->
             if (i.readInt() != MAGIC || i.readInt() != 1) return null
-            fun codes(): IntArray? = i.readInt().let { n -> if (n < 0) null else IntArray(n.coerceAtMost(REGION_FRAMES)) { i.readInt() } }
+            fun codes(): IntArray? = i.readInt().let { n -> if (n < 0) null else IntArray(n.coerceAtMost(INTRO_FRAMES)) { i.readInt() } }
             val intro = codes(); val outro = codes()
             val im = i.readInt(); val om = i.readInt()
             val lists = List(2) { List(i.readInt().coerceIn(0, 2)) { Sample(i.readUTF(), codes() ?: IntArray(0)) } }

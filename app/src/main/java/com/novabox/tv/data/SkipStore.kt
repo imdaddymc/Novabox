@@ -5,9 +5,9 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * Learned intros and credits, one small file per show in the app's own storage: about 20–60 KB
- * once a show is learned, up to about 150 KB while it is still listening. At most [MAX_SHOWS]
- * shows are kept (the least recently watched go first), so it never passes about 6 MB.
+ * Learned intros and credits, one small file per show in the app's own storage: up to about
+ * 200 KB with the two latest episodes it compares the next one with. At most [MAX_SHOWS]
+ * shows are kept (the least recently watched go first), so it never passes about 8 MB.
  */
 object SkipStore {
     const val MAX_SHOWS = 40

@@ -374,9 +374,6 @@ class PlayerActivity : ComponentActivity() {
         if (sharpenLevel > 0 && adopted == null) player.setVideoEffects(listOf(SharpenEffect(SharpenEffect.amountFor(sharpenLevel))))
         hdrSurface = settings.hdrOutput && displaySupportsHdr(this)
         mainListener = object : Player.Listener {
-            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) skipTap.anchorMs = new.positionMs
-            }
             override fun onTracksChanged(t: Tracks) {
                 tracks = t
                 if (settings.matchFrameRate) matchFrameRate(this@PlayerActivity, videoFrameRate(t))
@@ -386,6 +383,7 @@ class PlayerActivity : ComponentActivity() {
                 if (sharpenOn && error.errorCode in setOf(PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED, PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED)) {
                     sharpenOn = false
                     player.setVideoEffects(emptyList())
+                    skipTap.jumpTo(player.currentPosition)
                     player.prepare()
                 }
             }
@@ -476,7 +474,7 @@ class PlayerActivity : ComponentActivity() {
         streamSerial++
         lastUrl = url
         android.util.Log.i("NovaPlay", "play ${if (forceHls) "(hls) " else ""}$url")
-        skipTap.anchorMs = 0
+        skipTap.jumpTo(0)
         val item = MediaItem.Builder().setUri(url).apply {
             when {
                 forceHls || url.contains(".m3u8", ignoreCase = true) -> setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -486,6 +484,12 @@ class PlayerActivity : ComponentActivity() {
         player.setMediaItem(item)
         player.prepare()
         player.play()
+    }
+
+    /** Every jump within a film or episode goes through here, so [skipTap] knows about it first. */
+    private fun seekVideo(ms: Long) {
+        skipTap.jumpTo(ms.coerceAtLeast(0))
+        player.seekTo(ms.coerceAtLeast(0))
     }
 
     override fun onStop() {
@@ -673,7 +677,7 @@ class PlayerActivity : ComponentActivity() {
                 delay(2000)
                 if (!player.isPlaying) continue
                 val frame = SkipPrints.frameOf(player.currentPosition)
-                if (introIdx != null && introPrint != null && introSpan == null && frame < SkipPrints.REGION_FRAMES) {
+                if (introIdx != null && introPrint != null && introSpan == null && frame < SkipPrints.INTRO_FRAMES) {
                     val codes = skipTap.intro.copyOf()
                     val m = withContext(Dispatchers.Default) { SkipPrints.longestCommon(codes, introIdx, SkipPrints.MIN_DETECT, aUpTo = frame.coerceAtLeast(1)) }
                     if (m != null) introSpan = SkipPrints.msOf(m.aStart - m.bStart).coerceAtLeast(0)..SkipPrints.msOf(m.aStart + introPrint.size - m.bStart)
@@ -719,7 +723,7 @@ class PlayerActivity : ComponentActivity() {
                     badgeNote = better.firstOrNull()?.name.orEmpty()
                     play(firstWorkingLink(client, copies, req.episode) { i -> copyIndex = i; badgeNote = if (i < better.size) better[i].name else "" })
                 }
-                if (startAt > 0) { player.seekTo(startAt); resumedAt = startAt }
+                if (startAt > 0) { seekVideo(startAt); resumedAt = startAt }
                 status = null
                 // Slow portals can take seconds to answer: count the 5 s from now, not from opening.
                 hideAt = System.currentTimeMillis() + 5000
@@ -773,7 +777,7 @@ class PlayerActivity : ComponentActivity() {
                 scope.launch {
                     runCatching {
                         play((AppGraph.client ?: error("Not connected")).vodLink(copies[copyIndex], req.episode))
-                        if (at > 0) player.seekTo(at)
+                        if (at > 0) seekVideo(at)
                         status = null
                     }.onFailure { status = "This video couldn't play: ${it.message}. Press Back to return." }
                 }
@@ -814,7 +818,7 @@ class PlayerActivity : ComponentActivity() {
                                 } else false
                             }
                         }.getOrDefault(false)
-                        if (tried) { if (at > 0) player.seekTo(at); status = null; return@launch }
+                        if (tried) { if (at > 0) seekVideo(at); status = null; return@launch }
                     }
                     status = "This video couldn't play: ${streamProblem(code)} (${detailed(code)}). Press Back to return."
                 }
@@ -830,13 +834,13 @@ class PlayerActivity : ComponentActivity() {
         fun poke(scrub: Int = 0) { scrubStart = scrub; controls = true; hideAt = System.currentTimeMillis() + 5000 }
         fun seek(deltaMs: Long) {
             val max = if (duration > 0) duration else Long.MAX_VALUE
-            player.seekTo((player.currentPosition + deltaMs).coerceIn(0, max))
+            seekVideo((player.currentPosition + deltaMs).coerceIn(0, max))
             position = player.currentPosition
             poke()
         }
         fun toggle() { if (player.isPlaying) player.pause() else player.play(); playing = !playing; poke() }
         val inIntro = introSpan?.let { position >= it.first - 500 && position < it.last - 1500 } == true
-        fun skipIntro() { introSpan?.let { player.seekTo(it.last); position = it.last } }
+        fun skipIntro() { introSpan?.let { seekVideo(it.last); position = it.last } }
 
         BackHandler(enabled = controls && panel == null) { controls = false }
 
@@ -889,9 +893,9 @@ class PlayerActivity : ComponentActivity() {
             AnimatedVisibility(controls && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
                 VodControls(req, playing, position, duration, resumedAt, scrubStart,
                     onBack10 = { seek(-10_000) }, onToggle = { toggle() }, onFwd30 = { seek(30_000) },
-                    onStartOver = { player.seekTo(0); position = 0; resumedAt = 0; poke() },
+                    onStartOver = { seekVideo(0); position = 0; resumedAt = 0; poke() },
                     onTracks = { panel = it }, onExit = { finish() },
-                    onSeekTo = { t -> player.seekTo(t); position = t; poke() },
+                    onSeekTo = { t -> seekVideo(t); position = t; poke() },
                     onSkipIntro = if (inIntro) ({ skipIntro(); poke() }) else null)
             }
             AnimatedVisibility(inIntro && !controls && upNext == null && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) {
@@ -1010,7 +1014,7 @@ class PlayerActivity : ComponentActivity() {
                     FocusSurface(
                         onClick = {
                             // The sound restarts from here: the intro/credits listener must know where it is.
-                            skipTap.anchorMs = player.currentPosition
+                            skipTap.jumpTo(player.currentPosition)
                             applyTrack(player, type, o)
                             if (type == C.TRACK_TYPE_AUDIO) o.lang?.let { AppGraph.settings.audioLang = it }
                             else if (o.lang != null) AppGraph.settings.subtitleLang = o.lang

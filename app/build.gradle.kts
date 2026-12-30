@@ -18,8 +18,8 @@ android {
         // The Lodestar Web server that keeps sync codes, offered until the user types another.
         // Kept out of the repo: set LODESTAR_SYNC_SERVER when building a release.
         buildConfigField("String", "SYNC_SERVER", "\"" + (System.getenv("LODESTAR_SYNC_SERVER") ?: "") + "\"")
-        // An OpenSubtitles key for a private build. Never set it for the public release/NovaBox.apk:
-        // anyone can read it out of the APK. A TV that ran a build with a key keeps it through later updates.
+        // The OpenSubtitles key a build comes with. Kept out of the source: set LODESTAR_SUBS_KEY when building
+        // a release. It can be read out of the APK. A TV that ran a build with a key keeps it through later updates.
         buildConfigField("String", "SUBS_KEY", "\"" + (System.getenv("LODESTAR_SUBS_KEY") ?: "") + "\"")
     }
 

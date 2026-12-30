@@ -1,7 +1,7 @@
 {
-  "versionCode": 68,
-  "versionName": "2.11.0",
-  "notes": "Lodestar 2.11.0: voices don't match the lips? Open Audio and sync in the player and move the sound earlier or later with the left and right arrows. Lodestar remembers it for that channel, show or film, or for everything.",
+  "versionCode": 69,
+  "versionName": "2.11.1",
+  "notes": "Lodestar 2.11.1: finding missing subtitles online works without typing a key. While a film or episode plays, open Subtitles and choose Find subtitles online.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

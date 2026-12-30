@@ -68,6 +68,8 @@ object AppGraph {
         // Real-Debrid progress is kept outside any profile, so it is there in Free-TV-only mode too.
         watch.switchProfile("")
         sync = SyncManager(app, com.novabox.tv.BuildConfig.SYNC_SERVER)
+        // A synced TV waits for its next sync: saving now would pass its settings off as newer than another TV's.
+        if (!sync.on) settings.keepBuiltInSubsKey()
         initialised = true
     }
 

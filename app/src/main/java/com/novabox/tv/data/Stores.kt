@@ -232,11 +232,15 @@ class SettingsStore(context: Context) {
     var subsSearchLang: String
         get() = prefs.getString("subsSearchLang", null) ?: SubLanguages.default()
         set(v) { prefs.edit().putString("subsSearchLang", v).apply() }
-    /** The viewer's own free OpenSubtitles.com API key. */
+    /** The viewer's own free OpenSubtitles.com API key, or the one this build came with (2.11.1). */
     var openSubsKey: String
-        get() = prefs.getString("openSubsKey", "") ?: ""
+        get() = prefs.getString("openSubsKey", "").orEmpty().ifBlank { builtInSubsKey }
         // Goes out as a header, which can't hold spaces or anything but plain characters.
         set(v) { prefs.edit().putString("openSubsKey", v.filter { it in '!'..'~' }).apply() }
+    /** Saves the build's own key as if it had been typed, so it stays when a build without one replaces this one. */
+    fun keepBuiltInSubsKey() {
+        if (builtInSubsKey.isNotBlank() && prefs.getString("openSubsKey", "").isNullOrBlank()) openSubsKey = builtInSubsKey
+    }
     /** Optional OpenSubtitles account, for more downloads a day. It stays on this TV: never synced. */
     var openSubsUser: String
         get() = prefs.getString("openSubsUser", "") ?: ""
@@ -247,6 +251,8 @@ class SettingsStore(context: Context) {
 
     companion object {
         const val SUBS_OFF = "off"
+        /** Changed by tests only. */
+        internal var builtInSubsKey = com.novabox.tv.BuildConfig.SUBS_KEY
         val SUBTITLE_SIZES = listOf("Small", "Normal", "Large", "Extra large")
     }
 }

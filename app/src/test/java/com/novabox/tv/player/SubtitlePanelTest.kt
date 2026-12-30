@@ -49,7 +49,7 @@ class SubtitlePanelTest {
             }
         }
         server.start()
-        AppGraph.resetForTests()
+        AppGraph.resetForTests(); SettingsStore.builtInSubsKey = ""
         val ctx: android.content.Context = ApplicationProvider.getApplicationContext()
         ctx.getSharedPreferences("settings", 0).edit().clear().commit()
         AppGraph.init(ctx)

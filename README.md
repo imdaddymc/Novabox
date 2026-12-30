@@ -197,6 +197,7 @@ Requirements: JDK 17 or newer and the Android SDK (platform 35, build-tools 35).
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 # LODESTAR_SYNC_SERVER=https://your-lodestar-web  sets the server offered for sync codes
+# LODESTAR_SUBS_KEY=...  puts an OpenSubtitles key in a private build (never in release/NovaBox.apk: it can be read out)
 ./gradlew testDebugUnitTest    # portal protocol tests against a mock portal
 ```
 

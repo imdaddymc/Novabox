@@ -13,11 +13,14 @@ android {
         applicationId = "com.novabox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 68
-        versionName = "2.11.0"
+        versionCode = 69
+        versionName = "2.11.1"
         // The Lodestar Web server that keeps sync codes, offered until the user types another.
         // Kept out of the repo: set LODESTAR_SYNC_SERVER when building a release.
         buildConfigField("String", "SYNC_SERVER", "\"" + (System.getenv("LODESTAR_SYNC_SERVER") ?: "") + "\"")
+        // An OpenSubtitles key for a private build. Never set it for the public release/NovaBox.apk:
+        // anyone can read it out of the APK. A TV that ran a build with a key keeps it through later updates.
+        buildConfigField("String", "SUBS_KEY", "\"" + (System.getenv("LODESTAR_SUBS_KEY") ?: "") + "\"")
     }
 
     // Every NovaBox build must be signed with the same key, or Android refuses to

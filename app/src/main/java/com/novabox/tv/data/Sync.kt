@@ -372,6 +372,7 @@ class SyncManager(private val context: Context, private val defaultServer: Strin
             return Result.failure(SyncError(msg ?: "Sync failed"))
         }
         _status.value = readStatus(false)
+        AppGraph.settings.keepBuiltInSubsKey()
         Result.success(Unit)
     }
 

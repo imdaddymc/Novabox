@@ -23,6 +23,7 @@ class SubtitlesTest {
     @Before fun up() {
         server = MockWebServer().apply { start() }
         ctx.getSharedPreferences("settings", 0).edit().clear().commit()
+        SettingsStore.builtInSubsKey = "" // whatever LODESTAR_SUBS_KEY says
         st = SettingsStore(ctx).apply { openSubsKey = " KEY 123\n" }
         OpenSubtitles.forget()
         api = OpenSubtitles(st, server.url("/").toString().trimEnd('/'))
@@ -102,6 +103,30 @@ class SubtitlesTest {
         assertTrue(failure { api.search(SubQuery("a"), "en") }.needsKey)
         st.openSubsKey = "K"; server.shutdown()
         assertTrue("Couldn't reach" in failure { api.search(SubQuery("a"), "en") }.message!!)
+    }
+
+    /** 2.11.1: a private build brings its own key; a typed one wins, and it outlives an update without one. */
+    @Test fun builtInKey() {
+        val was = SettingsStore.builtInSubsKey
+        val prefs = ctx.getSharedPreferences("settings", 0)
+        try {
+            SettingsStore.builtInSubsKey = "BUILT"
+            st.keepBuiltInSubsKey(); assertEquals("A typed key is left alone", "KEY123", st.openSubsKey)
+            st.openSubsKey = ""
+            assertEquals("BUILT", st.openSubsKey)
+            server.enqueue(MockResponse().setBody("""{"data":[]}"""))
+            runBlocking { api.search(SubQuery("a"), "en") }
+            assertEquals("BUILT", server.takeRequest().getHeader("Api-Key"))
+
+            // Synced: not saved until a sync has run. Not synced: saved at the first start.
+            ctx.getSharedPreferences("sync", 0).edit().putString("code", "K7QM2XRA").putString("server", "http://x").commit()
+            AppGraph.resetForTests(); AppGraph.init(ctx)
+            assertEquals("", prefs.getString("openSubsKey", "")); assertEquals("BUILT", AppGraph.settings.openSubsKey)
+            ctx.getSharedPreferences("sync", 0).edit().clear().commit()
+            AppGraph.resetForTests(); AppGraph.init(ctx)
+            SettingsStore.builtInSubsKey = ""
+            assertEquals("BUILT", st.openSubsKey)
+        } finally { SettingsStore.builtInSubsKey = was; ctx.getSharedPreferences("sync", 0).edit().clear().commit() }
     }
 
     @Test fun keptForNextTime() {

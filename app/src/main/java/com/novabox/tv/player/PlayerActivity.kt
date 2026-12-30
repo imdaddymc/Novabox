@@ -17,7 +17,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,7 +134,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -202,7 +211,7 @@ internal fun VodControls(
     req: PlayRequest.Vod, playing: Boolean, position: Long, duration: Long, resumedAt: Long, scrubStart: Int,
     onBack10: () -> Unit, onToggle: () -> Unit, onFwd30: () -> Unit, onStartOver: () -> Unit,
     onTracks: (Int) -> Unit, onExit: () -> Unit, onSeekTo: (Long) -> Unit, onSkipIntro: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, preview: ScrubPreview? = null,
 ) {
     // The controls open on the timeline (2.6.2): ◀ ▶ scrub, OK plays/pauses, ▼ reaches the buttons.
     val first = remember { FocusRequester() }
@@ -215,11 +224,14 @@ internal fun VodControls(
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
             .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
     ) {
-        Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
-        if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
+        // The names make way for the picture above the timeline while scrubbing.
+        Column(Modifier.alpha(if (preview?.from != null) 0f else 1f)) {
+            Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
+            if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
+        }
         Spacer(Modifier.height(14.dp))
-        SeekBar(position, duration, onSeekTo, onToggle, Modifier.focusRequester(first), startDir)
+        SeekBar(position, duration, onSeekTo, onToggle, Modifier.focusRequester(first), startDir, preview)
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = RowGap, verticalAlignment = Alignment.CenterVertically) {
             // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
@@ -240,12 +252,13 @@ internal fun VodControls(
 /**
  * The progress bar, focused when the controls open (▲ from the buttons comes back). ◀ ▶ scrub: holding a direction
  * speeds up (10 s, then 30 s, 1 min, and bigger jumps). The time to jump to is shown above the
- * bar, and playback jumps there on OK or a moment after you stop moving.
+ * bar, and playback jumps there on OK or a moment after you stop moving. With a [preview], a picture of that
+ * spot shows above the time, and the jump waits until it has been up for a moment.
  */
 @Composable
 private fun SeekBar(
     position: Long, duration: Long, onSeekTo: (Long) -> Unit, onToggle: () -> Unit,
-    modifier: Modifier = Modifier, startDir: Int = 0,
+    modifier: Modifier = Modifier, startDir: Int = 0, preview: ScrubPreview? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     // The press that opened the controls is already the first 10 s step.
@@ -254,8 +267,16 @@ private fun SeekBar(
     }
     LaunchedEffect(target) {
         val t = target ?: return@LaunchedEffect
-        delay(900); onSeekTo(t); target = null
+        preview?.moveTo(t)
+        delay(900)
+        if (preview?.from != null) {
+            withTimeoutOrNull(5000) { snapshotFlow { preview.pictureAt == t || preview.from == null }.first { it } }
+            if (preview.pictureAt == t) delay(1500)
+        }
+        onSeekTo(t); target = null
     }
+    // The controls went away mid-scrub: nothing was chosen.
+    DisposableEffect(Unit) { onDispose { if (target != null) preview?.cancel() } }
     val shown = target ?: position
     val fraction = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -271,9 +292,21 @@ private fun SeekBar(
                 }
                 .onPreviewKeyEvent { e ->
                     // Back while scrubbing drops the new spot and stays where playback is.
-                    if (e.key == Key.Back && target != null) { if (e.type == KeyEventType.KeyUp) target = null; return@onPreviewKeyEvent true }
+                    if (e.key == Key.Back && target != null) {
+                        if (e.type == KeyEventType.KeyUp) { target = null; preview?.cancel() }
+                        return@onPreviewKeyEvent true
+                    }
                     if (e.type != KeyEventType.KeyDown || duration <= 0) return@onPreviewKeyEvent false
+                    // The remote's transport keys while scrubbing (otherwise the player takes them first).
+                    val media = target != null
                     val dir = when (e.key) {
+                        Key.MediaRewind -> if (media) -1 else return@onPreviewKeyEvent false
+                        Key.MediaFastForward -> if (media) 1 else return@onPreviewKeyEvent false
+                        Key.MediaPlay, Key.MediaPlayPause -> {
+                            val t = target ?: return@onPreviewKeyEvent false
+                            onSeekTo(t); target = null
+                            return@onPreviewKeyEvent true
+                        }
                         Key.DirectionLeft -> -1
                         Key.DirectionRight -> 1
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
@@ -302,6 +335,11 @@ private fun SeekBar(
             Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.teal, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
             if (focused) {
                 val x = maxWidth * fraction
+                if (preview?.from != null) target?.let { t ->
+                    // Taller than the bar's own row, so it is centred on it and lifted above the time.
+                    PreviewCard(preview.picture.takeIf { preview.pictureAt == t },
+                        Modifier.offset(x = (x - 112.dp).coerceIn(0.dp, maxWidth - 224.dp), y = (-107).dp).requiredSize(224.dp, 126.dp))
+                }
                 Box(Modifier.offset(x = x - 10.dp).size(20.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
                 Text(
                     formatTime(shown), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18),
@@ -314,6 +352,16 @@ private fun SeekBar(
         }
         Text(if (duration > 0) formatTime(duration) else "--:--", fontSize = 14.sp, color = Palette.muted,
             modifier = Modifier.width(80.dp).padding(start = 12.dp))
+    }
+}
+
+/** The frame playback would start at, or a spinner while it loads. */
+@Composable
+private fun PreviewCard(picture: android.graphics.Bitmap?, modifier: Modifier) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    Box(modifier.background(Color.Black, shape).border(2.dp, Color.White, shape).clip(shape), contentAlignment = Alignment.Center) {
+        if (picture != null) Image(picture.asImageBitmap(), "Picture at this time", Modifier.fillMaxSize().padding(2.dp))
+        else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
     }
 }
 
@@ -488,7 +536,8 @@ class PlayerActivity : ComponentActivity() {
         val r = vodReq ?: return
         if (r.key.isBlank() || !::player.isInitialized) return
         val dur = player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: return
-        val pos = if (ended) dur else player.currentPosition.coerceAtLeast(0)
+        // While scrubbing, the player is only looking ahead: what counts is where playback was.
+        val pos = if (ended) dur else preview?.from ?: player.currentPosition.coerceAtLeast(0)
         val prev = AppGraph.watch.get(r.key)
         // A few seconds in isn't worth remembering, unless it replaces an older position.
         if (!ended && pos < WatchEntry.MIN_RESUME_MS && prev == null) return
@@ -521,6 +570,10 @@ class PlayerActivity : ComponentActivity() {
         player.play()
     }
 
+    /** The picture above the timeline while scrubbing a film or episode. */
+    private var preview: ScrubPreview? = null
+    private var playerView: PlayerView? = null
+
     /** Every jump within a film or episode goes through here, so [skipTap] knows about it first. */
     private fun seekVideo(ms: Long) {
         skipTap.jumpTo(ms.coerceAtLeast(0))
@@ -529,6 +582,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        preview?.stop()
         saveProgress()
         com.novabox.tv.data.HomeRow.refresh(this)
         if (::player.isInitialized && !handedOff) player.pause()
@@ -549,6 +603,7 @@ class PlayerActivity : ComponentActivity() {
         AndroidView(
             factory = { ctx ->
                 (if (texture) android.view.LayoutInflater.from(ctx).inflate(com.novabox.tv.R.layout.player_texture, null) as PlayerView else PlayerView(ctx)).apply {
+                    playerView = this
                     player = this@PlayerActivity.player
                     this.useController = useController
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -675,6 +730,13 @@ class PlayerActivity : ComponentActivity() {
         var position by remember { mutableLongStateOf(0L) }
         var duration by remember { mutableLongStateOf(0L) }
         val rootFocus = remember { FocusRequester() }
+        val previewScope = rememberCoroutineScope()
+        val scrub = remember { ScrubPreview(player, previewScope, ::seekVideo) { w -> ScrubPreview.copyOf(playerView?.videoSurfaceView, w) } }
+        DisposableEffect(scrub) {
+            preview = scrub
+            player.addListener(scrub)
+            onDispose { player.removeListener(scrub); if (preview === scrub) preview = null }
+        }
         var panel by remember { mutableStateOf<Int?>(null) }
         // Where playback resumed, for the "Start over" button; 0 when it started at the beginning.
         var resumedAt by remember { mutableLongStateOf(0L) }
@@ -785,11 +847,11 @@ class PlayerActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) {
             while (true) {
-                position = player.currentPosition.coerceAtLeast(0)
+                position = scrub.from ?: player.currentPosition.coerceAtLeast(0)
                 duration = player.duration.takeIf { it > 0 } ?: 0
                 skipTap.durationMs = duration
-                playing = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
-                if (controls && panel == null && System.currentTimeMillis() > hideAt && player.isPlaying) controls = false
+                playing = if (scrub.from != null) scrub.resume else player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+                if (controls && panel == null && scrub.from == null && System.currentTimeMillis() > hideAt && player.isPlaying) controls = false
                 if (req.next != null && nextLookup == null && duration > 0 && position >= duration - 120_000) lookUpNext()
                 delay(500)
             }
@@ -800,7 +862,7 @@ class PlayerActivity : ComponentActivity() {
         DisposableEffect(Unit) {
             val l = object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) {
+                    if (state == Player.STATE_ENDED && scrub.from == null) {
                         saveProgress(ended = true)
                         if (req.next == null) finish() else ended = true
                     }
@@ -900,6 +962,9 @@ class PlayerActivity : ComponentActivity() {
                 .focusable()
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // While scrubbing these belong to the timeline: the player is only looking ahead.
+                    if (scrub.from != null && e.key in setOf(Key.MediaPlayPause, Key.MediaPlay, Key.MediaFastForward, Key.MediaRewind)) return@onPreviewKeyEvent false
+                    if (scrub.from != null && e.key == Key.MediaPause) { scrub.resume = false; return@onPreviewKeyEvent true }
                     when (e.key) {
                         Key.MediaPlayPause -> { toggle(); true }
                         Key.MediaPlay -> { player.play(); poke(); true }
@@ -929,6 +994,13 @@ class PlayerActivity : ComponentActivity() {
         ) {
             androidx.compose.runtime.key(forceSurface) { Video(useController = false, texture = !hdrSurface && !forceSurface, liftSubtitles = controls) }
             found?.takeIf { it.on && it.lines.isNotEmpty() }?.let { f -> FoundSubtitlesOverlay(f, subtitleSize, lifted = controls && panel == null) { player.currentPosition } }
+            // Hides the player looking ahead while scrubbing, then the wait for the spot chosen.
+            scrub.frozen?.let { still ->
+                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                    Image(still.asImageBitmap(), null, Modifier.fillMaxSize())
+                    if (scrub.from == null) CircularProgressIndicator(Modifier.size(48.dp), color = Color.White)
+                }
+            }
             ResolutionBadge(Modifier.align(Alignment.TopEnd))
             status?.let {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -946,8 +1018,8 @@ class PlayerActivity : ComponentActivity() {
                     onBack10 = { seek(-10_000) }, onToggle = { toggle() }, onFwd30 = { seek(30_000) },
                     onStartOver = { seekVideo(0); position = 0; resumedAt = 0; poke() },
                     onTracks = { panel = it }, onExit = { finish() },
-                    onSeekTo = { t -> seekVideo(t); position = t; poke() },
-                    onSkipIntro = if (inIntro) ({ skipIntro(); poke() }) else null)
+                    onSeekTo = { t -> scrub.commit(t); position = t; poke() },
+                    onSkipIntro = if (inIntro) ({ skipIntro(); poke() }) else null, preview = scrub)
             }
             AnimatedVisibility(inIntro && !controls && upNext == null && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) {
                 SkipIntroPill()

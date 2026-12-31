@@ -1772,7 +1772,9 @@ class PlayerActivity : ComponentActivity() {
             if (menu) {
                 Spacer(Modifier.height(18.dp))
                 // The padding inside the scroll leaves room for the focused button to grow without being clipped.
-                Row(Modifier.offset(x = (-12).dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = RowGap) {
+                val menuRow = rememberScrollState()
+                val scope = rememberCoroutineScope()
+                Row(Modifier.offset(x = (-12).dp).horizontalScroll(menuRow).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = RowGap) {
                     // Channel up/down and leaving are the remote's own ▲ ▼ and Back, so they aren't repeated here.
                     NovaButton("Channel list", onList, Modifier.focusRequester(first), icon = Icons.AutoMirrored.Filled.List)
                     if (lastChannel != null) NovaButton("Back to ${lastChannel.name.let { if (it.length > 14) it.take(13).trimEnd() + "…" else it }}", onLast, icon = RestartIcon)
@@ -1782,7 +1784,10 @@ class PlayerActivity : ComponentActivity() {
                     // Up to four channels at once.
                     NovaButton("Multi-view", onMulti, icon = Icons.Filled.GridView)
                     // Just a heart: filled red when it's a favourite, outlined when not.
-                    if (canFavourite) NovaButton("", onFav, icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null)
+                    if (canFavourite) NovaButton("", onFav, icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null,
+                        name = if (isFav) "Remove from favourites" else "Add to favourites", nameAt = 1f,
+                        // The last button: scrolled all the way, or its right side is cut off.
+                        modifier = Modifier.onFocusChanged { if (it.isFocused) scope.launch { delay(60); menuRow.animateScrollTo(menuRow.maxValue) } })
                 }
             } else {
                 Spacer(Modifier.height(10.dp))

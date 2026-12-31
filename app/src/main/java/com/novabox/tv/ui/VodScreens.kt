@@ -148,9 +148,13 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(210.dp).fillMaxHeight().onFocusChanged { onCategories = it.hasFocus }.enterCategories(cf)) {
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("CATEGORIES", Modifier.weight(1f).padding(top = 10.dp))
+                // The button's name takes the title's place while it is highlighted: there's no room under it (2.13.1).
+                var editing by remember { mutableStateOf(false) }
+                if (editing) Text("Edit categories", Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp, end = 10.dp),
+                    fontSize = 13.sp, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                else SectionTitle("CATEGORIES", Modifier.weight(1f).padding(top = 10.dp))
                 // ▲ from the top of the list.
-                if (all.isNotEmpty()) RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.padding(end = 4.dp)) {
+                if (all.isNotEmpty()) RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.padding(end = 4.dp).onFocusChanged { editing = it.isFocused }) {
                     vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.of(kind)))
                 }
             }
@@ -953,7 +957,9 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                 }
                 item {
                     // Scrolls sideways when Resume + Start over + watchlist + favourite + Back don't fit.
-                    Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-14).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-14).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                        // Room on the right for the name under the last icon.
+                        .padding(start = 14.dp, end = 60.dp, top = 6.dp, bottom = 6.dp)) {
                         if (item.kind == VodKind.MOVIE) {
                             if (film?.inProgress == true) {
                                 NovaButton("Resume · ${timeLeft(film)}", { onPlay(filmRequest(item)) }, Modifier.focusRequester(playFocus), icon = Icons.Filled.PlayArrow, primary = true)
@@ -975,6 +981,8 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             if (item.kind == VodKind.SERIES && next == null) Modifier.focusRequester(playFocus) else Modifier,
                             icon = if (onList) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, tint = if (onList) Palette.teal else null,
                             description = if (onList) "On watchlist" else "Add to watchlist",
+                            name = if (onList) "Remove from watchlist" else "Add to watchlist",
+                            nameAt = if (item.kind == VodKind.SERIES && next == null) 0f else 0.5f,
                         )
                         NovaButton(
                             "",
@@ -984,6 +992,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             },
                             icon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (isFav) Palette.heart else null,
                             description = if (isFav) "Favourite" else "Add to favourites",
+                            name = if (isFav) "Remove from favourites" else "Add to favourites",
                         )
                         // Off "Continue watching" without holding OK (2.0.2).
                         val partway = watch.values.firstOrNull { it.inProgress && it.item?.id == item.id }

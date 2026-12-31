@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -160,7 +161,27 @@ fun NovaButton(
     primary: Boolean = false,
     tint: Color? = null,
     description: String? = null,
+    /** An icon-only button's name, shown under it while it has focus (2.13.1). Takes up no room, so nothing moves. */
+    name: String? = null,
+    /** Centred under the button (0.5), or level with its left (0) or right (1) side when it sits at that edge. */
+    nameAt: Float = 0.5f,
 ) {
+    if (name != null) {
+        var named by remember { mutableStateOf(false) }
+        Box(Modifier.onFocusChanged { named = it.hasFocus }) {
+            NovaButton(text, onClick, modifier, icon, primary, tint, description)
+            if (named) Text(
+                name, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, color = Palette.text,
+                modifier = Modifier.matchParentSize().layout { m, c ->
+                    val p = m.measure(androidx.compose.ui.unit.Constraints())
+                    layout(c.maxWidth, c.maxHeight) {
+                        p.place(((c.maxWidth - p.width) * nameAt).toInt(), c.maxHeight + 5.dp.roundToPx())
+                    }
+                },
+            )
+        }
+        return
+    }
     FocusSurface(
         onClick = onClick,
         modifier = modifier,

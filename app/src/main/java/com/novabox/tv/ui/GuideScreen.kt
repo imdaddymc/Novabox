@@ -253,7 +253,8 @@ fun TvGuide(
                 Box(Modifier.weight(1f)) {
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(channels, key = { _, c -> c.id }) { index, c ->
-                            LaunchedEffect(c.id) { vm.loadGuide(c) }
+                            // Looked at again every ten minutes, so a guide left open doesn't run out of programmes.
+                            LaunchedEffect(c.id, now / 600_000L) { vm.loadGuide(c) }
                             val entries = vm.epg[c.id]
                             val cells = remember(entries, windowStart) {
                                 if (entries == null) listOf(GuideCell(null, windowStart, windowEnd)) else guideCells(entries, windowStart, windowEnd)

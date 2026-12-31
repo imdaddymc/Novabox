@@ -144,6 +144,7 @@ class EditCategoriesTest {
 
     @Test fun settingsHasSizeAndKey() {
         AppGraph.settings.openSubsKey = "K"
+        vm.settingsSection = SettingsSection.SUBTITLES
         rule.setContent { NovaTheme { ScreenBackground { SettingsScreen(vm) } } }
         repeat(20) { rule.mainClock.advanceTimeBy(100) }; rule.waitForIdle()
         rule.onNode(androidx.compose.ui.test.hasText("Subtitle size: Normal")).requestFocusNow()

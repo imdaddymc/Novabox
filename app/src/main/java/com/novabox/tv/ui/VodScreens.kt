@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Star
@@ -576,12 +577,14 @@ internal fun continueFor(entries: Collection<WatchEntry>, kind: VodKind): List<W
         .distinctBy { it.item?.id }
 
 fun WatchEntry.toRequest(startAtMs: Long? = null): PlayRequest.Vod {
-    // A portal episode ("e:item:season:episode") keeps autoplaying into the next one when resumed.
-    val next = item?.takeIf { key.startsWith("e:") && episode != null }?.let { i ->
-        portalNext(i, key.removePrefix("e:${i.id}:").substringBeforeLast(':'), episode!!)
-    }
-    return PlayRequest.Vod(title, cmd, episode, subtitle, direct, key = key, poster = poster, item = item, startAtMs = startAtMs, next = next)
+    // A portal episode keeps autoplaying into the next one when resumed.
+    return PlayRequest.Vod(title, cmd, episode, subtitle, direct, key = key, poster = poster, item = item, startAtMs = startAtMs, next = episodeNext(item, key, episode))
 }
+
+/** What follows a portal episode saved under [key] ("e:item:season:episode"); null for anything else. */
+internal fun episodeNext(item: VodItem?, key: String, episode: Int?): (suspend (String) -> PlayRequest.Vod?)? =
+    if (item == null || episode == null || !key.startsWith("e:")) null
+    else portalNext(item, key.removePrefix("e:${item.id}:").substringBeforeLast(':'), episode)
 
 /** Seasons already fetched this session, so the next-episode lookup doesn't ask the portal again. */
 private val seasonCache = java.util.concurrent.ConcurrentHashMap<String, List<Season>>()
@@ -717,8 +720,8 @@ internal fun applyView(items: List<VodItem>, view: VodView): List<VodItem> =
  * them; with no posters showing, to the bar.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun Modifier.enterPosters(grid: FocusRequester, hasPosters: () -> Boolean): Modifier =
-    this.focusProperties { enter = { if (hasPosters()) grid else FocusRequester.Default } }.focusGroup()
+internal fun Modifier.enterPosters(grid: FocusRequester, otherwise: () -> FocusRequester = { FocusRequester.Default }, hasPosters: () -> Boolean): Modifier =
+    this.focusProperties { enter = { if (hasPosters()) grid else otherwise() } }.focusGroup()
 
 @Composable
 private fun VodGrid(
@@ -740,7 +743,8 @@ private fun VodGrid(
     val spot = remember(list) { GridSpot() }
     val gridReq = remember { FocusRequester() }
     LaunchedEffect(kind, cat, view) {
-        if (!searching && list.items.isEmpty()) vm.loadMore(kind, cat, view)
+        // A category that failed before is asked for again each time it's opened (2.13).
+        if (!searching && list.items.isEmpty()) { if (list.error != null) vm.retry(kind, cat, view) else vm.loadMore(kind, cat, view) }
         if (vm.restoreFocus) {
             vm.restoreFocus = false
             if (list.lastOpened >= 0) spot.focus(state, list.lastOpened.coerceAtMost(shown.lastIndex))
@@ -755,7 +759,17 @@ private fun VodGrid(
         }
         onResults(false)
     }
-    Column(Modifier.enterPosters(gridReq) { shown.isNotEmpty() }) {
+    // "Couldn't load": the button stays put while it tries, then hands focus to the first new title.
+    val retryReq = remember { FocusRequester() }
+    var retryFrom by remember(list) { mutableIntStateOf(-1) }
+    fun tryAgain() { retryFrom = shown.size; vm.retry(kind, cat, view) }
+    LaunchedEffect(list, retryFrom, shown.size, list.loading) {
+        if (retryFrom < 0 || list.loading) return@LaunchedEffect
+        val from = retryFrom
+        retryFrom = -1
+        if (shown.size > from) { list.lastOpened = from; androidx.compose.runtime.withFrameNanos { }; spot.focus(state, from) }
+    }
+    Column(Modifier.enterPosters(gridReq, { if (list.error != null) retryReq else FocusRequester.Default }) { shown.isNotEmpty() }) {
         if (searching) Row(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             FocusSurface(onClick = onType, modifier = Modifier.weight(1f).focusRequester(searchBox), shape = RoundedCornerShape(50), focusedScale = 1.02f) { f ->
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -776,12 +790,19 @@ private fun VodGrid(
             letter = view.letter, onLetter = { vm.setView(kind, cat, view.copy(letter = it)) },
             modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
         )
+        if (shown.isEmpty() && list.error != null) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't load this: ${list.error}", color = Palette.muted, fontSize = 16.sp)
+                Spacer(Modifier.height(16.dp))
+                NovaButton(if (list.loading) "Trying…" else "Try again", { tryAgain() }, Modifier.focusRequester(retryReq), icon = Icons.Filled.Refresh, primary = true)
+            }
+            return@Column
+        }
         if (shown.isEmpty()) {
             CenterMessage(
                 when {
                     searching && query.isEmpty() -> if (kind == VodKind.MOVIE) "Press OK to search only the movies" else "Press OK to search only the series"
                     list.loading -> if (searching) "Searching…" else "Loading…"
-                    list.error != null -> "Couldn't load: ${list.error}"
                     searching -> if (kind == VodKind.MOVIE) "No movies found for “$query”" else "No series found for “$query”"
                     view.letter != null -> "No titles starting with ${view.letter} here"
                     else -> "Nothing in this category"
@@ -811,6 +832,13 @@ private fun VodGrid(
                     modifier = Modifier.spotItem(spot, index == list.lastOpened.coerceAtMost(shown.lastIndex).coerceAtLeast(0)),
                 )
             }
+            if (list.error != null) item(key = "retry", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NovaButton(if (list.loading) "Trying…" else "Try again", { tryAgain() }, icon = Icons.Filled.Refresh)
+                    Spacer(Modifier.width(16.dp))
+                    Text("Couldn't load more: ${list.error}", color = Palette.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
@@ -824,9 +852,10 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     val isFav = favs.any { it.id == item.id && it.kind == item.kind }
     val watch by AppGraph.watch.entries.collectAsState()
     val film = if (item.kind == VodKind.MOVIE) watch[WatchEntry.filmKey(item)] else null
-    val next = if (item.kind == VodKind.SERIES) remember(watch, vm.seasons) { nextEpisode(watch.values, item, vm.seasons) } else null
+    val next = if (item.kind == VodKind.SERIES) remember(watch, vm.seasons) { nextEpisode(watch.values, item, vm.seasons) ?: firstEpisode(watch.values, item, vm.seasons) } else null
     LaunchedEffect(vm.seasons) { rememberSeasons(item, vm.seasons) }
     val playFocus = remember { FocusRequester() }
+    val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
     // Season order (2.6.3): newest first or from season 1, remembered for every show.
     var latestFirst by remember { mutableStateOf(AppGraph.settings.seasonsLatestFirst) }
     // Index into vm.seasons (always oldest first); -1 until picked = the first season shown.
@@ -839,9 +868,24 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
             androidx.compose.runtime.withFrameNanos { }
         }
     }
+    // The episodes arrive a moment after the page opens: focus then moves from the watchlist button to
+    // Play, unless you have already moved (2.13).
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(next != null) {
+        if (next == null || touched || vm.episodeFocus == item.id) return@LaunchedEffect
+        repeat(10) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (touched) return@LaunchedEffect
+            if (runCatching { playFocus.requestFocus() }.isSuccess) {
+                // A TV scrolls whatever takes focus towards the middle, which cut off the title.
+                repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                if (!touched) runCatching { pageList.scrollToItem(0) }
+                return@LaunchedEffect
+            }
+        }
+    }
     // Opened from Continue watching (2.6.5): each time the app comes back from the player, land on the
     // episode watched last (it may have autoplayed on), in its season, wherever the season order puts it.
-    val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
     val targetFocus = remember { FocusRequester() }
     var targetEp by remember(item.id) { mutableStateOf<Int?>(null) }
     var resumes by remember { mutableIntStateOf(0) }
@@ -875,7 +919,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     var online by remember(item.id) { mutableStateOf<Map<String, EpisodeText>>(emptyMap()) }
     LaunchedEffect(item.id) { if (item.kind == VodKind.SERIES) online = runCatching { EpisodeInfo.online(item) }.getOrDefault(emptyMap()) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
         if (item.poster.isNotBlank()) {
             AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.18f)
         }
@@ -952,6 +996,11 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                     item {
                         when {
                             vm.seasonsLoading -> Text("Loading episodes…", color = Palette.muted)
+                            vm.seasons.isEmpty() && vm.seasonsFailed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                NovaButton("Try again", { runCatching { playFocus.requestFocus() }; touched = false; vm.loadSeasons(item) }, icon = Icons.Filled.Refresh)
+                                Spacer(Modifier.width(16.dp))
+                                Text("The episodes couldn't be loaded.", color = Palette.muted)
+                            }
                             vm.seasons.isEmpty() -> Text("No episodes found", color = Palette.muted)
                         }
                     }
@@ -1264,6 +1313,16 @@ internal fun nextEpisode(entries: Collection<WatchEntry>, item: VodItem, seasons
         else -> seasons.getOrNull(si + 1)?.let { n -> n.episodes.firstOrNull()?.let { n to it } } ?: return null
     }
     return episodeRequest(item, ns, ne) to "Next: ${shortEp("${ns.name} · Episode $ne")}"
+}
+
+/** A show with nothing watched yet: its first episode, with the button's label (2.13). Null once any is watched. */
+internal fun firstEpisode(entries: Collection<WatchEntry>, item: VodItem, seasons: List<Season>): Pair<PlayRequest.Vod, String>? {
+    if (entries.any { it.key.startsWith("e:${item.id}:") && (it.watched || it.inProgress) }) return null
+    // Specials (season 0) aren't where a show starts.
+    val s = seasons.filter { it.episodes.isNotEmpty() }.let { l -> l.firstOrNull { EpisodeInfo.seasonNumber(it, seasons.size) != 0 } ?: l.firstOrNull() } ?: return null
+    val ep = s.episodes.first()
+    val n = EpisodeInfo.seasonNumber(s, seasons.size)
+    return episodeRequest(item, s, ep) to if (n == null || n == 1) "Play episode $ep" else "Play ${shortEp("${s.name} · Episode $ep")}"
 }
 
 /** "Season 2 · Episode 3" → "S2 · E3" when the season name ends in a number. */

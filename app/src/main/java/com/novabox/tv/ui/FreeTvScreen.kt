@@ -106,7 +106,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     LazyColumn(Modifier.contentEntry(entry), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                         itemsIndexed(list, key = { _, c -> c.id }) { index, c ->
                             FocusSurface(
-                                onClick = { onPlay(PlayRequest.Live(list, index, direct = true)) },
+                                onClick = { onPlay(PlayRequest.Live(list, index, direct = true, all = all)) },
                                 onFocus = { focused = c },
                                 focusedScale = 1.02f,
                                 modifier = Modifier.fillMaxWidth(),
@@ -143,7 +143,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(18.dp))
-                    NovaButton("Watch", { onPlay(PlayRequest.Live(list, list.indexOf(c).coerceAtLeast(0), direct = true)) }, icon = Icons.Filled.PlayArrow, primary = true)
+                    NovaButton("Watch", { onPlay(PlayRequest.Live(list, list.indexOf(c).coerceAtLeast(0), direct = true, all = all)) }, icon = Icons.Filled.PlayArrow, primary = true)
                     Spacer(Modifier.height(22.dp))
                 }
                 SectionTitle("ABOUT FREE TV")

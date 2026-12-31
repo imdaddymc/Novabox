@@ -85,7 +85,11 @@ object AppGraph {
 /** What the player should open next. */
 sealed interface PlayRequest {
     /** [direct]: the channel's cmd is a plain stream URL (Free TV), not a portal command. */
-    data class Live(val channels: List<Channel>, val index: Int, val direct: Boolean = false) : PlayRequest
+    data class Live(
+        val channels: List<Channel>, val index: Int, val direct: Boolean = false,
+        /** Free TV: the whole country's list, for the categories in the player's channel list. */
+        val all: List<Channel> = emptyList(),
+    ) : PlayRequest
     /** [direct]: cmd is a plain stream URL (Real-Debrid), not a portal command. */
     data class Vod(
         val title: String, val cmd: String, val episode: Int?, val subtitle: String = "", val direct: Boolean = false,

@@ -2,7 +2,9 @@ package com.novabox.tv.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -40,6 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +60,13 @@ import com.novabox.tv.data.StalkerClient
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
+/** The parts of Settings, in the order they are listed. App updates stays first (2.9.1). */
+enum class SettingsSection(val label: String) {
+    UPDATES("App updates"), PROFILES("Portal profiles"), SYNC("Sync and backup"), ACCOUNT("Account"),
+    CATEGORIES("Categories"), START("Starting up"), PICTURE("Picture and playback"), SUBTITLES("Subtitles"),
+    NETWORK("Network"), DEVELOPER("Developer tools"),
+}
+
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val profiles by AppGraph.profiles.profiles.collectAsState()
@@ -63,98 +78,137 @@ fun SettingsScreen(vm: AppViewModel) {
     val addFocus = remember { FocusRequester() }
     LaunchedEffect(vm.activeProfile?.id) { if (vm.account == null) vm.loadAccount() }
 
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            SectionTitle("PORTAL PROFILES")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
-                items(profiles, key = { it.id }) { p ->
-                    val active = p.id == vm.activeProfile?.id
-                    Column(
-                        Modifier.fillMaxWidth().background(if (active) Palette.accent.copy(alpha = 0.15f) else Palette.bg2, RoundedCornerShape(22.dp)).padding(18.dp),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
-                            Text(p.name.ifBlank { "Unnamed profile" } + if (active) "  · active" else "", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text(p.portalUrl, fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("MAC ${p.mac} · ${p.stbModel}", fontSize = 13.sp, color = Palette.muted)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NovaButton(if (active) "Reconnect" else "Connect", { vm.connect(p) }, icon = if (active) Icons.Filled.Refresh else Icons.Filled.Check, primary = !active)
-                            NovaButton("Edit", { vm.push(Route.EditProfile(p)) }, icon = Icons.Filled.Edit)
-                            NovaButton("Delete", { confirmDelete = p }, icon = Icons.Filled.Delete)
-                        }
-                    }
-                }
-                item {
-                    NovaButton("Add profile", { vm.push(Route.EditProfile(null)) }, icon = Icons.Filled.Add, modifier = Modifier.padding(top = 6.dp).focusRequester(addFocus))
+    val entry = rememberContentEntry { vm.settingsSection }
+    val cf = remember { CategoryFocus() }
+    val sections = SettingsSection.entries
+    cf.selectedIndex = sections.indexOf(vm.settingsSection)
+    // Sections on the left, the one you're on at the right, like the categories elsewhere (2.13).
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        LazyColumn(
+            // ▶ goes to the section's first button, like OK, not to whichever one sits level with its name.
+            Modifier.width(230.dp).fillMaxHeight().onPreviewKeyEvent { e ->
+                if (e.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown) entry.enter(vm.settingsSection)
+                true
+            }.categoryList(cf), state = cf.list,
+            verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(4.dp),
+        ) {
+            itemsIndexed(sections, key = { _, s -> s.name }) { i, s ->
+                val on = s == vm.settingsSection
+                FocusSurface(
+                    onClick = { vm.settingsSection = s; entry.enter(s) }, onFocus = { vm.settingsSection = s },
+                    selected = on, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().categoryItem(cf, i, on),
+                ) { _ ->
+                    Text(s.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp, maxLines = 1,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
-        Column(
-            Modifier.width(360.dp).fillMaxHeight().background(Palette.bg2, RoundedCornerShape(22.dp))
-                .verticalScroll(rememberScrollState()).padding(22.dp)
-        ) {
-            UpdatesSection(vm)
-            Spacer(Modifier.height(20.dp))
-            SyncSection(vm)
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("ACCOUNT")
-            val acc = vm.account
-            if (acc == null) Text("No account details from this portal", color = Palette.muted, fontSize = 14.sp)
-            else (listOf("Plan ends" to planEndLine(acc.endsAt)) + acc.fields.take(10)).forEach { (k, v) ->
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    Text(k, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.width(140.dp))
-                    Text(v, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).fillMaxHeight().backToCategory(cf).contentEntry(entry)) {
+            // The profiles are a list of their own; every other section is one scrolling page.
+            if (vm.settingsSection == SettingsSection.PROFILES) Column(Modifier.fillMaxSize()) {
+                SectionTitle("PORTAL PROFILES")
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
+                    items(profiles, key = { it.id }) { p ->
+                        val active = p.id == vm.activeProfile?.id
+                        Column(
+                            Modifier.fillMaxWidth().background(if (active) Palette.accent.copy(alpha = 0.15f) else Palette.bg2, RoundedCornerShape(22.dp)).padding(18.dp),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                                Text(p.name.ifBlank { "Unnamed profile" } + if (active) "  · active" else "", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Text(p.portalUrl, fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("MAC ${p.mac} · ${p.stbModel}", fontSize = 13.sp, color = Palette.muted)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NovaButton(if (active) "Reconnect" else "Connect", { vm.connect(p) }, icon = if (active) Icons.Filled.Refresh else Icons.Filled.Check, primary = !active)
+                                NovaButton("Edit", { vm.push(Route.EditProfile(p)) }, icon = Icons.Filled.Edit)
+                                NovaButton("Delete", { confirmDelete = p }, icon = Icons.Filled.Delete)
+                            }
+                        }
+                    }
+                    item {
+                        NovaButton("Add profile", { vm.push(Route.EditProfile(null)) }, icon = Icons.Filled.Add, modifier = Modifier.padding(top = 6.dp).focusRequester(addFocus))
+                    }
+                }
+            } else androidx.compose.runtime.key(vm.settingsSection) {
+                Column(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp))
+                        .verticalScroll(rememberScrollState()).padding(22.dp)
+                ) {
+                    when (vm.settingsSection) {
+                        SettingsSection.UPDATES -> UpdatesSection(vm)
+                        SettingsSection.PROFILES -> {}
+                        SettingsSection.SYNC -> SyncSection(vm)
+                        SettingsSection.ACCOUNT -> {
+                            SectionTitle("ACCOUNT")
+                            val acc = vm.account
+                            if (acc == null) Text("No account details from this portal", color = Palette.muted, fontSize = 14.sp)
+                            else (listOf("Plan ends" to planEndLine(acc.endsAt)) + acc.fields.take(10)).forEach { (k, v) ->
+                                Row(Modifier.padding(vertical = 4.dp)) {
+                                    Text(k, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.width(140.dp))
+                                    Text(v, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            SectionTitle("DEVICE")
+                            vm.client?.let {
+                                Text("Serial: ${it.serial}", fontSize = 13.sp, color = Palette.muted)
+                            }
+                            Text("Channels loaded: ${vm.channels.size}", fontSize = 13.sp, color = Palette.muted)
+                        }
+                        SettingsSection.CATEGORIES -> {
+                            SectionTitle("CATEGORIES")
+                            Text("Hide the categories you never use, and put the rest in your own order.", fontSize = 13.sp, color = Palette.muted)
+                            Spacer(Modifier.height(10.dp))
+                            NovaButton("Hide or reorder categories", { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }, icon = Icons.Filled.Edit)
+                        }
+                        SettingsSection.START -> StartSection()
+                        SettingsSection.PICTURE -> PictureSection()
+                        SettingsSection.SUBTITLES -> SubtitleSection()
+                        SettingsSection.NETWORK -> {
+                            SectionTitle("NETWORK")
+                            Text("Tests the TV's connection, your provider's server and a live stream, then says what to fix.", fontSize = 13.sp, color = Palette.muted)
+                            Spacer(Modifier.height(10.dp))
+                            NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
+                        }
+                        SettingsSection.DEVELOPER -> {
+                            SectionTitle("DEVELOPER TOOLS")
+                            Text(
+                                if (vm.devTools) "Unlocked. The Debrid tab (wrench icon) plays films and episodes from your own Real-Debrid account."
+                                else "Unlock to add a Debrid tab for playing films and episodes from your own Real-Debrid account.",
+                                fontSize = 13.sp, color = Palette.muted,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            // One button whose label flips, so focus stays put when pressed.
+                            NovaButton(
+                                if (vm.devTools) "Hide developer tools" else "Unlock developer tools",
+                                { vm.setDeveloperTools(!vm.devTools) },
+                                icon = Icons.Filled.Build,
+                            )
+                            if (vm.devTools) {
+                                Spacer(Modifier.height(20.dp))
+                                SectionTitle("VPN APP")
+                                LaunchedEffect(Unit) { while (true) { vm.refreshVpn(); kotlinx.coroutines.delay(5000) } }
+                                Text(
+                                    when {
+                                        vm.vpnApp == null -> "Optional. Pick the VPN app you use (like Surfshark) and Lodestar can open it for you. Debrid works with or without a VPN."
+                                        vm.vpnOn -> "${vm.vpnApp!!.name} · a VPN is on."
+                                        else -> "${vm.vpnApp!!.name} · no VPN is on right now."
+                                    },
+                                    fontSize = 13.sp, color = if (vm.vpnApp != null && vm.vpnOn) Palette.teal else Palette.muted,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                vm.vpnApp?.let { a ->
+                                    NovaButton("Open ${a.name}", { vpnNote = vm.openVpnApp() }, icon = Icons.Filled.Lock)
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                NovaButton(if (vm.vpnApp == null) "Choose VPN app" else "Change VPN app", { pickVpn = true }, icon = Icons.Filled.Edit)
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("NETWORK")
-            NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("CATEGORIES")
-            NovaButton("Hide or reorder categories", { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }, icon = Icons.Filled.Edit)
-            Spacer(Modifier.height(20.dp))
-            PictureSection()
-            Spacer(Modifier.height(20.dp))
-            SubtitleSection()
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("DEVELOPER TOOLS")
-            Text(
-                if (vm.devTools) "Unlocked. The Debrid tab (wrench icon) plays films and episodes from your own Real-Debrid account."
-                else "Unlock to add a Debrid tab for playing films and episodes from your own Real-Debrid account.",
-                fontSize = 13.sp, color = Palette.muted,
-            )
-            Spacer(Modifier.height(10.dp))
-            // One button whose label flips, so focus stays put when pressed.
-            NovaButton(
-                if (vm.devTools) "Hide developer tools" else "Unlock developer tools",
-                { vm.setDeveloperTools(!vm.devTools) },
-                icon = Icons.Filled.Build,
-            )
-            if (vm.devTools) {
-                Spacer(Modifier.height(20.dp))
-                SectionTitle("VPN APP")
-                LaunchedEffect(Unit) { while (true) { vm.refreshVpn(); kotlinx.coroutines.delay(5000) } }
-                Text(
-                    when {
-                        vm.vpnApp == null -> "Optional. Pick the VPN app you use (like Surfshark) and Lodestar can open it for you. Debrid works with or without a VPN."
-                        vm.vpnOn -> "${vm.vpnApp!!.name} · a VPN is on."
-                        else -> "${vm.vpnApp!!.name} · no VPN is on right now."
-                    },
-                    fontSize = 13.sp, color = if (vm.vpnApp != null && vm.vpnOn) Palette.teal else Palette.muted,
-                )
-                Spacer(Modifier.height(10.dp))
-                vm.vpnApp?.let { a ->
-                    NovaButton("Open ${a.name}", { vpnNote = vm.openVpnApp() }, icon = Icons.Filled.Lock)
-                    Spacer(Modifier.height(8.dp))
-                }
-                NovaButton(if (vm.vpnApp == null) "Choose VPN app" else "Change VPN app", { pickVpn = true }, icon = Icons.Filled.Edit)
-            }
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("DEVICE")
-            vm.client?.let {
-                Text("Serial: ${it.serial}", fontSize = 13.sp, color = Palette.muted)
-            }
-            Text("Channels loaded: ${vm.channels.size}", fontSize = 13.sp, color = Palette.muted)
         }
     }
 
@@ -219,17 +273,10 @@ private fun SyncSection(vm: AppViewModel) {
     }
 }
 
-/** Settings → Picture. Each button flips its own setting; the player reads them when it opens. */
+/** Settings → Starting up. */
 @Composable
-private fun PictureSection() {
+private fun StartSection() {
     val st = AppGraph.settings
-    var best by remember { mutableStateOf(st.bestQuality) }
-    var match by remember { mutableStateOf(st.matchFrameRate) }
-    var hdr by remember { mutableStateOf(st.hdrOutput) }
-    var sharpen by remember { mutableStateOf(st.sharpenLevel) }
-    var variant by remember { mutableStateOf(st.bestVariant) }
-    var skip by remember { mutableStateOf(st.skipIntros) }
-    var preview by remember { mutableStateOf(st.livePreview) }
     var start by remember { mutableStateOf(START_TABS.firstOrNull { it.name == st.startTab } ?: HomeTab.LIVE) }
     SectionTitle("STARTING UP")
     NovaButton("Open on: ${start.label}", {
@@ -247,6 +294,19 @@ private fun PictureSection() {
         Text("Puts your unfinished films and episodes in the Continue watching row on the TV's own home screen. Some TVs only show the big streaming services in that row.",
             fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
     }
+}
+
+/** Settings → Picture. Each button flips its own setting; the player reads them when it opens. */
+@Composable
+private fun PictureSection() {
+    val st = AppGraph.settings
+    var best by remember { mutableStateOf(st.bestQuality) }
+    var match by remember { mutableStateOf(st.matchFrameRate) }
+    var hdr by remember { mutableStateOf(st.hdrOutput) }
+    var sharpen by remember { mutableStateOf(st.sharpenLevel) }
+    var variant by remember { mutableStateOf(st.bestVariant) }
+    var skip by remember { mutableStateOf(st.skipIntros) }
+    var preview by remember { mutableStateOf(st.livePreview) }
     SectionTitle("PICTURE AND PLAYBACK")
     @Composable fun toggle(label: String, on: Boolean, note: String, flip: () -> Unit) {
         NovaButton("$label: ${if (on) "On" else "Off"}", flip, icon = if (on) Icons.Filled.Check else Icons.Filled.Close)

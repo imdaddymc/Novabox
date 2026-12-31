@@ -30,6 +30,8 @@ class TimelineScrubTest {
     private val seeks = mutableListOf<Long>()
     private var buttons = 0
     private var toggles = 0
+    private var hides = 0
+    private var nexts = 0
 
     private fun show(scrubStart: Int) {
         rule.mainClock.autoAdvance = false
@@ -40,6 +42,7 @@ class TimelineScrubTest {
                     position = 600_000, duration = 3_600_000, resumedAt = 0, scrubStart = scrubStart,
                     onBack10 = { buttons++ }, onToggle = { toggles++ }, onFwd30 = { buttons++ }, onStartOver = { buttons++ },
                     onTracks = { buttons++ }, onExit = {}, onSeekTo = { seeks += it },
+                    onNextEpisode = { nexts++ }, onHide = { hides++ },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -83,5 +86,20 @@ class TimelineScrubTest {
         press(Key.DirectionLeft)
         rule.mainClock.advanceTimeBy(1200)
         assertEquals(listOf(590_000L), seeks)
+    }
+
+    // 2.13: ▼ lands on Play, Next episode is among the buttons, and one Back hides the controls.
+    @Test fun downLandsOnPlayAndBackHides() {
+        show(scrubStart = 0)
+        press(Key.DirectionDown); press(Key.DirectionCenter)
+        assertEquals(1, toggles)
+        press(Key.DirectionRight); press(Key.DirectionRight); press(Key.DirectionCenter)
+        assertEquals(1, nexts)
+        press(Key.Back)
+        assertEquals(1, hides)
+        // While scrubbing, Back only drops the new spot.
+        press(Key.DirectionUp); press(Key.DirectionRight); press(Key.Back)
+        rule.mainClock.advanceTimeBy(1200)
+        assertEquals(1, hides); assertEquals(emptyList<Long>(), seeks)
     }
 }

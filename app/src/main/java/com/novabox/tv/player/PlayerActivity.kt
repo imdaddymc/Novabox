@@ -75,6 +75,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -130,6 +132,7 @@ import com.novabox.tv.ui.ProgressBar
 import com.novabox.tv.ui.RowGap
 import com.novabox.tv.ui.currentProgramme
 import com.novabox.tv.ui.onBackKey
+import com.novabox.tv.ui.spotItem
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -176,6 +179,16 @@ private val RestartIcon = materialIcon(name = "Restart") {
     }
 }
 
+/** A play triangle on a list: the next episode (Skip intro has the plain "next" icon). */
+private val NextIcon = materialIcon(name = "NextEpisode") {
+    materialPath {
+        moveTo(3f, 5f); horizontalLineTo(17f); verticalLineTo(7f); horizontalLineTo(3f); close()
+        moveTo(3f, 10f); horizontalLineTo(12f); verticalLineTo(12f); horizontalLineTo(3f); close()
+        moveTo(3f, 15f); horizontalLineTo(12f); verticalLineTo(17f); horizontalLineTo(3f); close()
+        moveTo(14f, 10f); lineTo(22f, 15f); lineTo(14f, 20f); close()
+    }
+}
+
 /** A round icon button for the player controls. Its name shows underneath while it has focus. */
 @Composable
 private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, icon: @Composable () -> Unit) {
@@ -212,15 +225,27 @@ internal fun VodControls(
     onBack10: () -> Unit, onToggle: () -> Unit, onFwd30: () -> Unit, onStartOver: () -> Unit,
     onTracks: (Int) -> Unit, onExit: () -> Unit, onSeekTo: (Long) -> Unit, onSkipIntro: (() -> Unit)? = null,
     modifier: Modifier = Modifier, preview: ScrubPreview? = null,
+    /** Shows only: goes on to the next episode. */
+    onNextEpisode: (() -> Unit)? = null,
+    /** Back, unless it only drops a spot being scrubbed to. */
+    onHide: () -> Unit = {},
 ) {
     // The controls open on the timeline (2.6.2): ◀ ▶ scrub, OK plays/pauses, ▼ reaches the buttons.
     val first = remember { FocusRequester() }
+    val play = remember { FocusRequester() }
     val startDir = remember { scrubStart }
     LaunchedEffect(Unit) {
         if (runCatching { first.requestFocus() }.isFailure) { delay(50); runCatching { first.requestFocus() } }
     }
     Column(
         modifier.fillMaxWidth()
+            // Not a preview handler: the timeline has first say, for Back while scrubbing. Left to Compose, the
+            // first Back only took focus off the button and the controls stayed up, deaf to the remote (2.13).
+            .onKeyEvent { e ->
+                if (e.key != Key.Back) return@onKeyEvent false
+                if (e.type == KeyEventType.KeyUp) onHide()
+                true
+            }
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
             .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
     ) {
@@ -231,16 +256,19 @@ internal fun VodControls(
             if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
         }
         Spacer(Modifier.height(14.dp))
-        SeekBar(position, duration, onSeekTo, onToggle, Modifier.focusRequester(first), startDir, preview)
+        SeekBar(position, duration, onSeekTo, onToggle,
+            // ▼ always lands on Play, not on whichever button sits under the middle of the bar (2.13).
+            Modifier.focusRequester(first).focusProperties { down = play }, startDir, preview)
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = RowGap, verticalAlignment = Alignment.CenterVertically) {
             // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
             PlayerIconButton("Back 10 seconds", onBack10) { SkipIcon(back = true, seconds = 10) }
-            PlayerIconButton(if (playing) "Pause" else "Play", onToggle, primary = true) {
+            PlayerIconButton(if (playing) "Pause" else "Play", onToggle, Modifier.focusRequester(play), primary = true) {
                 Icon(if (playing) PauseIcon else Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
             }
             PlayerIconButton("Forward 30 seconds", onFwd30) { SkipIcon(back = false, seconds = 30) }
             if (onSkipIntro != null) PlayerIconButton("Skip intro", onSkipIntro) { Icon(Icons.Filled.SkipNext, null, Modifier.size(20.dp)) }
+            if (onNextEpisode != null) PlayerIconButton("Next episode", onNextEpisode) { Icon(NextIcon, null, Modifier.size(20.dp)) }
             if (resumedAt > 0) PlayerIconButton("Start over", onStartOver) { Icon(RestartIcon, null, Modifier.size(19.dp)) }
             PlayerIconButton("Audio and sync", { onTracks(C.TRACK_TYPE_AUDIO) }) { Icon(AudioIcon, null, Modifier.size(19.dp)) }
             PlayerIconButton("Subtitles", { onTracks(C.TRACK_TYPE_TEXT) }) { Icon(SubtitlesIcon, null, Modifier.size(19.dp)) }
@@ -580,8 +608,12 @@ class PlayerActivity : ComponentActivity() {
         player.seekTo(ms.coerceAtLeast(0))
     }
 
+    /** Whether it was playing when the app was left (Home): something paused stays paused on return (2.13). */
+    private var playOnReturn = true
+
     override fun onStop() {
         super.onStop()
+        if (::player.isInitialized) playOnReturn = preview?.takeIf { it.from != null }?.resume ?: player.playWhenReady
         preview?.stop()
         saveProgress()
         com.novabox.tv.data.HomeRow.refresh(this)
@@ -590,7 +622,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::player.isInitialized && !handedOff && player.mediaItemCount > 0) player.play()
+        if (::player.isInitialized && !handedOff && player.mediaItemCount > 0 && (vodReq == null || playOnReturn)) player.play()
     }
 
     override fun onDestroy() {
@@ -814,7 +846,21 @@ class PlayerActivity : ComponentActivity() {
             if (f != null) { found = f; if (f.on) muteOwnSubtitles() }
         }
         var fixStep by remember { mutableIntStateOf(0) }
-        LaunchedEffect(req) {
+        // It won't play: why, on a card with Try again (2.13). [refused]: the provider said no to the link.
+        var failed by remember { mutableStateOf<String?>(null) }
+        var refused by remember { mutableStateOf<String?>(null) }
+        var attempt by remember { mutableIntStateOf(0) }
+        // Where Try again carries on from; null for the usual start.
+        var retryAt by remember { mutableStateOf<Long?>(null) }
+        fun giveUp(why: String, byProvider: Boolean = false) {
+            status = null; controls = false; panel = null
+            if (byProvider) refused = why else failed = why
+        }
+        fun tryAgain() {
+            if (position > 0) retryAt = position
+            failed = null; refused = null; fixStep = 0; status = "Loading…"; attempt++
+        }
+        LaunchedEffect(req, attempt) {
             // Shared by a show's episodes, like its audio language.
             soundFor(req.item?.let { "${it.kind}:${it.id}" } ?: SkipStore.showOf(req) ?: req.key.ifBlank { null })
             try {
@@ -825,7 +871,7 @@ class PlayerActivity : ComponentActivity() {
                     if (found?.on == true) muteOwnSubtitles()
                 }
                 val saved = req.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }
-                val startAt = req.startAtMs ?: saved?.takeIf { it.inProgress }?.positionMs ?: 0L
+                val startAt = retryAt ?: req.startAtMs ?: saved?.takeIf { it.inProgress }?.positionMs ?: 0L
                 if (req.direct) play(req.cmd)
                 else {
                     val client = AppGraph.client ?: error("Not connected")
@@ -841,8 +887,9 @@ class PlayerActivity : ComponentActivity() {
                 hideAt = System.currentTimeMillis() + 5000
             } catch (e: Exception) {
                 android.util.Log.w("NovaPlay", "vod start failed: ${e.message}")
-                status = if (e is com.novabox.tv.data.LinkRefused) "${e.reason}\n\nYour internet and the TV are fine. Press Back to return."
-                else "Couldn't start playback: ${startProblem(e)}"
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is com.novabox.tv.data.LinkRefused) giveUp(e.reason, byProvider = true)
+                else giveUp(startProblem(e))
             }
         }
         LaunchedEffect(Unit) {
@@ -891,7 +938,7 @@ class PlayerActivity : ComponentActivity() {
                         play((AppGraph.client ?: error("Not connected")).vodLink(copies[copyIndex], req.episode))
                         if (at > 0) seekVideo(at)
                         status = null
-                    }.onFailure { status = "This video couldn't play: ${it.message}. Press Back to return." }
+                    }.onFailure { giveUp(it.message ?: "the provider didn't answer") }
                 }
                 return@usePlayerError
             }
@@ -932,11 +979,11 @@ class PlayerActivity : ComponentActivity() {
                         }.getOrDefault(false)
                         if (tried) { if (at > 0) seekVideo(at); status = null; return@launch }
                     }
-                    status = "This video couldn't play: ${streamProblem(code)} (${detailed(code)}). Press Back to return."
+                    giveUp("${streamProblem(code)} (${detailed(code)})")
                 }
                 return@usePlayerError
             }
-            status = "This video couldn't play: ${streamProblem(it)} (${detailed(code)}). Press Back to return."
+            giveUp("${streamProblem(it)} (${detailed(code)})")
         }
 
         // ◀ ▶ with the controls hidden open them on the timeline and start scrubbing that way (2.6.2).
@@ -953,6 +1000,24 @@ class PlayerActivity : ComponentActivity() {
         fun toggle() { if (player.isPlaying) player.pause() else player.play(); playing = !playing; poke() }
         val inIntro = introSpan?.let { position >= it.first - 500 && position < it.last - 1500 } == true
         fun skipIntro() { introSpan?.let { seekVideo(it.last); position = it.last } }
+
+        // Next episode (2.13), from the controls: the one autoplay would go on to.
+        var findingNext by remember { mutableStateOf(false) }
+        fun nextNow() {
+            if (findingNext) return
+            findingNext = true
+            scope.launch {
+                poke()
+                status = "Looking for the next episode…"
+                val n = lookUpNext()?.await()
+                if (n != null) { saveProgress(); onNext(n); return@launch }
+                nextLookup = null
+                status = "There is no next episode yet"
+                delay(3000)
+                if (failed == null && refused == null) status = null
+                findingNext = false
+            }
+        }
 
         BackHandler(enabled = controls && panel == null) { controls = false }
 
@@ -982,7 +1047,7 @@ class PlayerActivity : ComponentActivity() {
                     if (e.type == KeyEventType.KeyUp && okDown && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                         okDown = false; if (inIntro) skipIntro() else poke(); return@onKeyEvent true
                     }
-                    if (e.type != KeyEventType.KeyDown || controls || panel != null || reminderShowing()) return@onKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || controls || panel != null || failed != null || refused != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { poke(scrub = -1); true }
                         Key.DirectionRight -> { poke(scrub = 1); true }
@@ -1013,13 +1078,20 @@ class PlayerActivity : ComponentActivity() {
                     Text(it, color = Palette.muted)
                 }
             }
-            AnimatedVisibility(controls && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+            AnimatedVisibility(controls && panel == null && failed == null && refused == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
                 VodControls(req, playing, position, duration, resumedAt, scrubStart,
                     onBack10 = { seek(-10_000) }, onToggle = { toggle() }, onFwd30 = { seek(30_000) },
                     onStartOver = { seekVideo(0); position = 0; resumedAt = 0; poke() },
                     onTracks = { panel = it }, onExit = { finish() },
                     onSeekTo = { t -> scrub.commit(t); position = t; poke() },
-                    onSkipIntro = if (inIntro) ({ skipIntro(); poke() }) else null, preview = scrub)
+                    onSkipIntro = if (inIntro) ({ skipIntro(); poke() }) else null, preview = scrub,
+                    onNextEpisode = if (req.next != null) ({ nextNow() }) else null, onHide = { controls = false })
+            }
+            failed?.let { why ->
+                StreamStuck(req.title, why, Modifier.align(Alignment.Center), onRetry = { tryAgain() }, onExit = { finish() }, film = true)
+            }
+            refused?.let { why ->
+                ProviderRefused(req.title, why, Modifier.align(Alignment.Center), film = true, onExit = { finish() }) { tryAgain() }
             }
             AnimatedVisibility(inIntro && !controls && upNext == null && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) {
                 SkipIntroPill()
@@ -1321,7 +1393,6 @@ class PlayerActivity : ComponentActivity() {
         // Best version: the copies of this channel (SD, HD, 4K), best first, and which one is playing.
         var copies by remember { mutableStateOf<List<Channel>>(emptyList()) }
         var copyIndex by remember { mutableIntStateOf(0) }
-        val feed = copies.getOrNull(copyIndex) ?: channel
         // Fit to screen (2.0.2): offered for a few seconds when the picture isn't the TV's shape.
         var fit by remember(channel?.id) { mutableStateOf(channel != null && FitScreen.isOn(this@PlayerActivity, channel.id)) }
         var fitOfferUntil by remember { mutableLongStateOf(0L) }
@@ -1351,8 +1422,24 @@ class PlayerActivity : ComponentActivity() {
         }
         val fitOffered = fitOfferUntil > 0L
 
-        LaunchedEffect(index) {
+        // What is on screen now. Anything that waits (a retry, a link from the portal) must ask this again
+        // afterwards: [channel] in there is still the one from before the wait (2.13).
+        fun current() = channels.getOrNull(index)
+        val waiting = remember { mutableListOf<kotlinx.coroutines.Job>() }
+        fun later(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+            waiting.removeAll { it.isCompleted }
+            waiting += scope.launch(block = block)
+        }
+        // The channel the player was last given a stream for: a failure before that is the previous one's.
+        var tuned by remember { mutableStateOf<String?>(null) }
+
+        // On the channel rather than its place in the list, which another list can share (2.13).
+        LaunchedEffect(channel?.id) {
             val c = channel ?: return@LaunchedEffect
+            // Retries for the channel left behind must not bring it back.
+            waiting.forEach { it.cancel() }; waiting.clear()
+            copies = emptyList(); copyIndex = 0
+            tuned = c.id.takeIf { adoptedChannelId == it }
             soundFor("live:${c.id}")
             if (adoptedChannelId == c.id) AudioDelay.ms = soundDelay
             status = "Tuning…"
@@ -1364,6 +1451,7 @@ class PlayerActivity : ComponentActivity() {
             com.novabox.tv.data.LastWatched.saveLive(this@PlayerActivity, AppGraph.profiles.activeId, c, req.direct)
             if (req.direct) {
                 triedFeeds.clear(); triedFeeds += c.cmd
+                tuned = c.id
                 play(c.cmd)
                 status = null
                 return@LaunchedEffect
@@ -1384,15 +1472,19 @@ class PlayerActivity : ComponentActivity() {
                 // The preview left playing is kept only when it's already the copy we want.
                 if (adoptedChannelId == c.id && best.first().id == c.id) adoptedChannelId = null
                 else {
-                    adoptedChannelId = null; play(client.liveLink(best.first(), fast = true))
+                    adoptedChannelId = null
+                    val link = client.liveLink(best.first(), fast = true)
+                    tuned = c.id
+                    play(link)
                     // Best version shouldn't cost zapping speed: a better copy that hasn't started
                     // within 4 s gives way to the channel picked (it used to wait for an error).
-                    if (best.first().id != c.id) scope.launch {
+                    if (best.first().id != c.id) later {
                         delay(4000)
-                        if (channel?.id == c.id && copyIndex == 0 && !player.isPlaying) {
+                        if (current()?.id == c.id && copyIndex == 0 && !player.isPlaying) {
                             copyIndex = best.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
                             badgeNote = ""
-                            runCatching { play(client.liveLink(c, fast = true)) }
+                            val own = runCatching { client.liveLink(c, fast = true) }.getOrNull()
+                            if (own != null && current()?.id == c.id) play(own)
                         }
                     }
                 }
@@ -1405,7 +1497,8 @@ class PlayerActivity : ComponentActivity() {
                 val client = AppGraph.client
                 if (e.waitMs == 0L && best.first().id != c.id && client != null) {
                     copyIndex = best.indexOfFirst { it.id == c.id }.coerceAtLeast(0); badgeNote = ""
-                    try { play(client.liveLink(c, fast = true)); status = null; return@LaunchedEffect }
+                    try { val own = client.liveLink(c, fast = true); tuned = c.id; play(own); status = null; return@LaunchedEffect }
+                    catch (e2: kotlinx.coroutines.CancellationException) { throw e2 }
                     catch (e2: com.novabox.tv.data.LinkRefused) { status = null; refused = e2.reason; return@LaunchedEffect }
                     catch (e2: Exception) { status = "Couldn't tune: ${e2.message}"; return@LaunchedEffect }
                 }
@@ -1424,25 +1517,28 @@ class PlayerActivity : ComponentActivity() {
         }
         // Waits for the stream to start, then clears the message; a steady stream earns fresh retries.
         fun watchStart() {
-            scope.launch {
-                repeat(60) { delay(500); if (player.isPlaying) { status = null; delay(30_000); if (player.isPlaying) retries = 0; return@launch } }
+            later {
+                repeat(60) { delay(500); if (player.isPlaying) { status = null; delay(30_000); if (player.isPlaying) retries = 0; return@later } }
             }
         }
         fun retune(c: Channel, forceHls: Boolean = false) {
-            scope.launch {
-                if (req.direct) play(c.cmd, forceHls)
+            val on = current()?.id
+            later {
+                if (req.direct) { tuned = on; play(c.cmd, forceHls) }
                 else {
                     val link = try { AppGraph.client?.liveLink(c) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: com.novabox.tv.data.LinkRefused) { status = null; refused = e.reason; return@launch }
+                    catch (e: com.novabox.tv.data.LinkRefused) { status = null; refused = e.reason; return@later }
                     catch (e: Exception) { null }
-                    link?.let { play(it) }
+                    if (current()?.id != on) return@later
+                    link?.let { tuned = on; play(it) }
                 }
                 watchStart()
             }
         }
         usePlayerError { code ->
-            val c = channel ?: return@usePlayerError
+            val c = current() ?: return@usePlayerError
+            if (tuned != c.id) return@usePlayerError
             // Best version: a copy that won't play (the TV can't decode it, or it's down) gives way
             // to the next best before any retries.
             if (!req.direct && copyIndex < copies.size - 1) {
@@ -1451,7 +1547,7 @@ class PlayerActivity : ComponentActivity() {
                 val next = copies[copyIndex]
                 badgeNote = next.takeIf { it.id != c.id }?.name.orEmpty()
                 status = "${was.name} isn't playing. Trying ${next.name}…"
-                scope.launch { if (channel?.id == c.id) retune(next) }
+                retune(next)
                 return@usePlayerError
             }
             // Free TV: another feed of the same channel is tried first.
@@ -1473,7 +1569,7 @@ class PlayerActivity : ComponentActivity() {
             status = "This stream isn't loading. Trying again ($retries of $MAX_RETRIES)…"
             // Some streams are HLS behind an address without .m3u8; the second try says so explicitly.
             val hls = req.direct && ("UNRECOGNIZED" in code || "PARSING" in code)
-            scope.launch { delay(2000); if (channel?.id == c.id) retune(feed ?: c, forceHls = hls) }
+            later { delay(2000); if (current()?.id == c.id) retune(copies.getOrNull(copyIndex) ?: c, forceHls = hls) }
         }
 
         fun zap(delta: Int) {
@@ -1547,7 +1643,7 @@ class PlayerActivity : ComponentActivity() {
                     onLast = { jumpBack() },
                     onTracks = { panel = it },
                     onPrev = { zap(-1) }, onNext = { zap(+1) },
-                    onClose = { finish() },
+                    onClose = { showMenu = false },
                     onMulti = {
                         // The stream is let go first: many portals allow only so many at once.
                         liveChannel = null
@@ -1561,7 +1657,7 @@ class PlayerActivity : ComponentActivity() {
 
             LaunchedEffect(refused) { if (refused != null) player.stop() }
             refused?.let { why ->
-                ProviderRefused(channel?.name.orEmpty(), why, Modifier.align(Alignment.Center)) {
+                ProviderRefused(channel?.name.orEmpty(), why, Modifier.align(Alignment.Center), onExit = { finish() }) {
                     refused = null; retries = 0
                     channel?.let { c ->
                         status = "Asking your provider for ${c.name} again…"
@@ -1593,7 +1689,10 @@ class PlayerActivity : ComponentActivity() {
                 enter = slideInHorizontally { -it } + fadeIn(), exit = slideOutHorizontally { -it } + fadeOut(),
                 modifier = Modifier.align(Alignment.CenterStart),
             ) {
-                ChannelDrawer(channels, index, favs.map { it.id }.toSet(), onClose = { showList = false }) { i -> index = i; showList = false }
+                ChannelDrawer(channels, index, req.direct, req.all, onClose = { showList = false }) { list, i ->
+                    // ▲ ▼ go on within the category picked from.
+                    channels = list; index = i; showList = false
+                }
             }
             // A guide reminder: "Watch now" changes channel here, in place.
             Reminders(onLiveSwitch = { r ->
@@ -1615,15 +1714,16 @@ class PlayerActivity : ComponentActivity() {
 
     /** After three failed tries: try again, or leave. ▲ ▼ still change channel. */
     @Composable
-    private fun StreamStuck(name: String, why: String, modifier: Modifier, onRetry: () -> Unit, onExit: () -> Unit) {
+    private fun StreamStuck(name: String, why: String, modifier: Modifier, onRetry: () -> Unit, onExit: () -> Unit, film: Boolean = false) {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
         Column(
-            modifier.width(560.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp),
+            modifier.width(560.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp).onBackKey(onExit),
         ) {
-            Text("${name.ifBlank { "This channel" }} isn't loading", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(if (film) "${name.ifBlank { "This video" }} couldn't play" else "${name.ifBlank { "This channel" }} isn't loading", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("It didn't start after $MAX_RETRIES tries: $why. Try loading it again, press ▲ ▼ for another channel, or Back to leave.", fontSize = 15.sp, color = Palette.muted)
+            if (film) Text("What went wrong: $why. Try again carries on from the same spot. Back leaves.", fontSize = 15.sp, color = Palette.muted)
+            else Text("It didn't start after $MAX_RETRIES tries: $why. Try loading it again, press ▲ ▼ for another channel, or Back to leave.", fontSize = 15.sp, color = Palette.muted)
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = RowGap) {
                 NovaButton("Try again", onRetry, Modifier.focusRequester(first), icon = RestartIcon, primary = true)
@@ -1645,6 +1745,8 @@ class PlayerActivity : ComponentActivity() {
         val next = epg.getOrNull(epg.indexOf(now) + 1)
         Column(
             Modifier.fillMaxWidth()
+                // One Back closes the menu; left to Compose, the first only took focus off its button (2.13).
+                .then(if (menu) Modifier.onBackKey(onClose) else Modifier)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
                 // Wide margins: many TVs crop the picture's edges (overscan).
                 .padding(start = 80.dp, end = 80.dp, top = 60.dp, bottom = 44.dp)
@@ -1689,26 +1791,73 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The player's channel list (◀): categories on the left, their channels on the right (2.13). It opens on the
+     * channel playing; ◀ reaches the categories, and moving along them shows their channels.
+     */
+    @kotlin.OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Composable
-    private fun ChannelDrawer(channels: List<Channel>, current: Int, favIds: Set<String>, onClose: () -> Unit, onPick: (Int) -> Unit) {
-        val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 4).coerceAtLeast(0))
-        val fr = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { fr.requestFocus() } }
-        Column(Modifier.width(440.dp).fillMaxHeight().background(Color(0xF0111641)).padding(20.dp).onBackKey(onClose)) {
-            Text("Channels", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
-                itemsIndexed(channels, key = { _, c -> c.id }) { i, c ->
-                    FocusSurface(
-                        onClick = { onPick(i) }, selected = i == current, focusedScale = 1.02f,
-                        modifier = Modifier.fillMaxWidth().then(if (i == current) Modifier.focusRequester(fr) else Modifier),
-                    ) { _ ->
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${c.number}", Modifier.width(44.dp), fontSize = 13.sp)
-                            Logo(c.logo, c.name, 34.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                            if (c.id in favIds) FavMark(true, 18.dp)
+    private fun ChannelDrawer(channels: List<Channel>, current: Int, direct: Boolean, all: List<Channel>, onClose: () -> Unit, onPick: (List<Channel>, Int) -> Unit) {
+        val favs by AppGraph.favorites.channels.collectAsState()
+        val favIds = remember(favs) { favs.map { it.id }.toSet() }
+        val playing = channels.getOrNull(current)
+        // As they were when the list opened, so nothing moves under the remote.
+        val groups = remember { withPlaying(if (direct) freeGroups(all) else liveGroups(AppGraph.channels), channels) }
+        var group by remember { mutableIntStateOf(groups.indexOfFirst { g -> sameChannels(g.channels, channels) }.coerceAtLeast(0)) }
+        val list = groups[group].channels
+        fun startAt(l: List<Channel>) = l.indexOfFirst { it.id == playing?.id }.coerceAtLeast(0)
+        // The channel ▶ goes to: the one playing, then wherever you were in this category.
+        var at by remember { mutableIntStateOf(startAt(list)) }
+        val state = remember(group) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (startAt(list) - 3).coerceAtLeast(0)) }
+        val spot = remember { com.novabox.tv.ui.GridSpot() }
+        val catSpot = remember { com.novabox.tv.ui.GridSpot() }
+        val catState = rememberLazyListState(initialFirstVisibleItemIndex = (group - 3).coerceAtLeast(0))
+        LaunchedEffect(Unit) { repeat(10) { delay(50); if (runCatching { spot.req.requestFocus() }.isSuccess) return@LaunchedEffect } }
+        fun show(i: Int) { if (i != group) { group = i; at = startAt(groups[i].channels) } }
+        Row(
+            Modifier.fillMaxHeight().background(Color(0xF0111641)).padding(start = 40.dp, end = 20.dp, top = 24.dp, bottom = 20.dp).onBackKey(onClose),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.width(210.dp)) {
+                Text("Categories", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    Modifier.focusProperties { enter = { if (catSpot.attached) catSpot.req else FocusRequester.Default } }.focusGroup(),
+                    state = catState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(4.dp),
+                ) {
+                    itemsIndexed(groups) { i, g ->
+                        FocusSurface(
+                            onClick = { show(i); runCatching { spot.req.requestFocus() } }, onFocus = { show(i) }, selected = i == group, focusedScale = 1.02f,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50), container = Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().spotItem(catSpot, i == group),
+                        ) { f ->
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(g.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+                                Text("${g.channels.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
+                            }
+                        }
+                    }
+                }
+            }
+            Column(Modifier.width(400.dp)) {
+                Text(groups[group].title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    Modifier.focusProperties { enter = { if (spot.attached) spot.req else FocusRequester.Default } }.focusGroup(),
+                    state = state, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp),
+                ) {
+                    itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
+                        FocusSurface(
+                            onClick = { onPick(list, i) }, onFocus = { at = i }, selected = c.id == playing?.id, focusedScale = 1.02f,
+                            modifier = Modifier.fillMaxWidth().spotItem(spot, i == at),
+                        ) { _ ->
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${c.number}", Modifier.width(44.dp), fontSize = 13.sp)
+                                Logo(c.logo, c.name, 34.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+                                if (c.id in favIds) FavMark(true, 18.dp)
+                            }
                         }
                     }
                 }
@@ -1740,7 +1889,7 @@ internal fun resolutionLabel(width: Int, height: Int): String {
  * the hold-off (counting down on the button) and then asks once. ▲ ▼ still change channel.
  */
 @Composable
-internal fun ProviderRefused(name: String, why: String, modifier: Modifier, waitSeconds: () -> Int = { AppGraph.client?.linkWaitSeconds() ?: 0 }, onRetry: () -> Unit) {
+internal fun ProviderRefused(name: String, why: String, modifier: Modifier, waitSeconds: () -> Int = { AppGraph.client?.linkWaitSeconds() ?: 0 }, film: Boolean = false, onExit: (() -> Unit)? = null, onRetry: () -> Unit) {
     val first = remember { FocusRequester() }
     var wait by remember { mutableIntStateOf(waitSeconds()) }
     var queued by remember { mutableStateOf(false) }
@@ -1753,15 +1902,17 @@ internal fun ProviderRefused(name: String, why: String, modifier: Modifier, wait
         }
     }
     Column(
-        modifier.width(600.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp),
+        modifier.width(600.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp)
+            .then(if (onExit != null) Modifier.onBackKey(onExit) else Modifier),
     ) {
         Text("Your provider won't play ${name.ifBlank { "this channel" }}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Spacer(Modifier.height(10.dp))
         Text(why, fontSize = 16.sp, color = Color.White)
         Spacer(Modifier.height(10.dp))
+        val orElse = if (film) "or Back to leave" else "▲ ▼ for another channel, or Back to leave"
         Text(
-            if (wait > 0) "Your internet and the TV are fine. Lodestar is giving the provider a rest before asking again, so it doesn't block the box for longer. Press ▲ ▼ for another channel, or Back to leave."
-            else "Your internet and the TV are fine. Press Try again to ask once more, ▲ ▼ for another channel, or Back to leave.",
+            if (wait > 0) "Your internet and the TV are fine. Lodestar is giving the provider a rest before asking again, so it doesn't block the box for longer. Wait, ${if (film) "or press Back to leave" else "press ▲ ▼ for another channel, or Back to leave"}."
+            else "Your internet and the TV are fine. Press Try again to ask once more, $orElse.",
             fontSize = 14.sp, color = Palette.muted,
         )
         Spacer(Modifier.height(18.dp))

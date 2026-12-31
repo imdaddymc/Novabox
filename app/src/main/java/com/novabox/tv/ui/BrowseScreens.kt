@@ -213,7 +213,9 @@ private fun VodSummary(v: VodItem) {
 }
 
 @Composable
-private fun PosterRow(title: String, items: List<VodItem>, vm: AppViewModel, onFocus: (VodItem) -> Unit = {}, compact: Boolean = false) {
+private fun PosterRow(title: String, all: List<VodItem>, vm: AppViewModel, onFocus: (VodItem) -> Unit = {}, compact: Boolean = false) {
+    // The row's keys must be unique, or Compose stops the app.
+    val items = remember(all) { all.distinctBy { it.kind to it.id } }
     Column {
         SectionTitle(title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {

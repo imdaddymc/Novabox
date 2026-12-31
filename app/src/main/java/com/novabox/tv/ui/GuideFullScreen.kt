@@ -178,23 +178,34 @@ fun GuideFullScreen(
                 Text("TV Guide", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             if (!preview) Spacer(Modifier.height(14.dp))
+            // The highlighted button's name (2.13), centred under it in the gap above CATEGORIES.
+            var named by remember { mutableStateOf<Pair<Int, String>?>(null) }
+            fun Modifier.named(i: Int, label: String) = onFocusChanged {
+                if (it.isFocused) named = i to label else if (named?.first == i) named = null
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(start = 2.dp)) {
                 // No on-screen Back (2.4.2): the remote's Back closes the guide.
-                RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr).focusRequester(backFr)) { vm.loadNowEverywhere(); typing = true }
-                RoundButton(Icons.Filled.Schedule, "Jump to now") {
+                RoundButton(Icons.Filled.Search, "Search what's on", Modifier.focusRequester(searchFr).focusRequester(backFr).named(0, "Search what's on")) { vm.loadNowEverywhere(); typing = true }
+                RoundButton(Icons.Filled.Schedule, "Jump to now", Modifier.named(1, "Jump to now")) {
                     vm.guideQuery = ""
                     jump.to = System.currentTimeMillis(); jump.count++
                     runCatching { entry.requestFocus() }
                 }
-                RoundButton(Icons.Filled.Refresh, "Refresh guide") { vm.refreshGuide(list); vm.showToast("Updating the guide…") }
+                RoundButton(Icons.Filled.Refresh, "Refresh guide", Modifier.named(2, "Refresh guide")) { vm.refreshGuide(list); vm.showToast("Updating the guide…") }
                 val last = recent.firstNotNullOfOrNull { r -> vm.channels.firstOrNull { it.id == r.id } }
-                RoundButton(Icons.Filled.History, "Last channel") {
+                RoundButton(Icons.Filled.History, "Last channel", Modifier.named(3, "Last channel")) {
                     if (last != null) vm.zapList(last.id).let { l -> onPlay(PlayRequest.Live(l, l.indexOf(last).coerceAtLeast(0))) }
                     else vm.showToast("No channel watched yet")
                 }
-                RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.onFocusChanged { onLastButton = it.isFocused }) { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }
+                RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.onFocusChanged { onLastButton = it.isFocused }.named(4, "Edit categories")) { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }
             }
-            SectionTitle("CATEGORIES", Modifier.padding(top = 20.dp, start = 4.dp))
+            Box(Modifier.fillMaxWidth().height(28.dp).padding(top = 5.dp)) {
+                named?.let { (i, label) ->
+                    Text(label, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, color = Palette.text,
+                        modifier = Modifier.align(androidx.compose.ui.BiasAlignment(-1f + i * 0.5f, -1f)))
+                }
+            }
+            SectionTitle("CATEGORIES", Modifier.padding(start = 4.dp))
             LazyColumn(
                 state = catState,
                 verticalArrangement = Arrangement.spacedBy(4.dp),

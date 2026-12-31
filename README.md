@@ -27,6 +27,7 @@ the red, green, yellow or blue buttons.
 - **Continue watching**: films and episodes pick up where you stopped (saved on the TV, no extra data). Hold OK on a title to remove it from the list. Watched episodes get a ✓ and the show offers the next one
 - **Continue watching on the TV's home screen**: unfinished films and episodes also go in the row on the TV's own home screen, and picking one there starts it where you stopped. Settings → Starting up turns it off. The TV's launcher decides which apps it shows in that row: some Google TV versions list only the big streaming services
 - **Plan ending soon**: when your provider sends the date your plan ends, a small card tells you a week before, and again at 3 days, 1 day and on the last day. Settings → Account shows the date
+- **Next episode**: a button in the player goes straight on to the next episode, and a show you haven't started opens on **Play episode 1**
 - **Long shows**: every episode is listed, even for daily shows with hundreds of episodes. Long seasons open near the episode you last watched, or at the newest ones
 - **Episode lengths** on each episode button: the portal's length when it sends one, else the length once played, else the show's usual length (marked ~). Debrid episodes show it once played
 - **Autoplay**: when a portal episode ends, the next one (or the next season's first) starts after a 10-second "Up next". Press Cancel to stop
@@ -130,18 +131,18 @@ If Real-Debrid refuses a link while the VPN is on, try a different Surfshark loc
 
 | Where | How |
 |---|---|
-| Top tab bar | Icons for Live TV · Movies · Series · Favourites · Free TV · Search · (Debrid) · Settings. The tab you move onto opens up to show its name. Move with ◀ ▶, then ▼ into the page |
+| Tab menu (left side) | Live TV · Movies · Series · Favourites · Free TV · Search · (Debrid) · Settings. ▲ ▼ change tab, ▶ or OK goes into it; ◀ or Back from the page opens it again |
 | Add a favourite | The **Favourite** button on a channel's panel (▶ from the list), a film's or series' page, or in the player menu. A ♥ marks favourites in the lists |
 | Watchlist | **Add to watchlist** on a film's or series' page. Browse it under **Watchlist** at the top of the Movies and Series categories. It's separate from favourites: a title can be in either or both. A bookmark marks watchlist titles in the grids; hold OK on one in the Watchlist to take it off. A watchlist film you finish leaves the watchlist and offers to become a favourite |
 | New episodes | Shows on your watchlist or favourites are checked a little after start-up and every 3 hours. New episodes pop up as a card in the top right: **Watch** plays the first new one, **Dismiss** or Back closes it, and it hides by itself after 7 seconds |
 | Search | Choose the **Search** tab, press OK on the search box and type with the on-screen keyboard |
 | Search only movies or series | **Search movies** / **Search series** is the first row of that tab's category list: press OK and type, or ▶ for the box and Voice |
 | Back | From posters or channels, goes to their category. Further down a category list, goes to the top of it; at the top, opens the tab menu. In the TV guide, returns to the channel still playing first, and the next Back goes to the categories. On the tab menu, exits the app |
-| Live player | ▲ ▼ change channel · ◀ channel list · OK menu (Channel list, Back to the last channel, Audio and sync, Subtitles, Multi-view, ♥ favourite) · Back closes the menu or the player |
+| Live player | ▲ ▼ change channel · ◀ channel list, ◀ again for its categories (▲ ▼ then stay within the category you pick from) · OK menu (Channel list, Back to the last channel, Audio and sync, Subtitles, Multi-view, ♥ favourite) · Back closes the menu or the player |
 | TV guide | Arrows move through channels and times · OK on a show that's on now watches it · OK on a later show sets or cancels a **reminder** (or watches the channel now) |
 | Multi-view | Arrows move between pictures · OK opens the picture's menu (sound, change channel, full screen, remove) or, on **+**, adds a channel · Back leaves multi-view |
 | A stream won't load | NovaBox tries 3 times (other feeds of the same Free TV channel first), then asks: **Try again** or **Close player**. ▲ ▼ still change channel |
-| Film player | OK shows the icon controls (back 10s, play/pause, forward 30s, start over, audio and sync, subtitles, and exit on the far right; the focused one shows its name) · ◀ ▶ skip back 10s / forward 30s · ▲ from the buttons reaches the progress bar: ◀ ▶ scrub (hold to go faster), the time you'll jump to shows above the bar with a picture of that spot, OK jumps there (or it jumps a moment after the picture appears), Back cancels · Back hides the controls, then closes the player |
+| Film player | OK shows the controls, on the timeline: ◀ ▶ move along it (hold to go faster) with a picture of the spot above, OK jumps there, Back cancels; when not moving, OK plays or pauses; ▼ goes to Play and the other buttons (back 10 s, forward 30 s, skip intro, next episode, start over, audio and sync, subtitles; the focused one shows its name) · ◀ ▶ also work with the controls hidden · Back hides the controls, then leaves |
 
 ## Install on Google TV (sideload)
 

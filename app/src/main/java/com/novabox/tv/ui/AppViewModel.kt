@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -94,6 +95,12 @@ class AppViewModel : ViewModel() {
     // Details
     var seasons by mutableStateOf<List<Season>>(emptyList())
     var seasonsLoading by mutableStateOf(false)
+    /** The show's episodes couldn't be fetched (its page then offers Try again). */
+    var seasonsFailed by mutableStateOf(false)
+    private var seasonsJob: Job? = null
+
+    /** The part of Settings shown (2.13), kept while a page opened from it is up. */
+    var settingsSection by mutableStateOf(SettingsSection.UPDATES)
 
     // Search
     var searchQuery by mutableStateOf("")
@@ -149,7 +156,9 @@ class AppViewModel : ViewModel() {
                 }
             // Through Continue watching when it's there: same position, and episodes keep autoplaying.
             is com.novabox.tv.data.LastWatched.Saved.Vod ->
-                saved.request.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }?.takeIf { !it.watched }?.toRequest() ?: saved.request
+                saved.request.key.takeIf { it.isNotBlank() }?.let { AppGraph.watch.get(it) }?.takeIf { !it.watched }?.toRequest()
+                    // Too soon to be in Continue watching: still an episode with a next one.
+                    ?: saved.request.let { r -> r.copy(next = episodeNext(r.item, r.key, r.episode)) }
         }
     }
     /** Each VOD tab's category list (scroll and selected row), kept while a details page or the player is open (2.1). */
@@ -317,7 +326,8 @@ class AppViewModel : ViewModel() {
         else -> channels.filter { it.genreId == genreId }
     }
 
-    private val guideAsked = mutableSetOf<String>()
+    /** When each channel's guide row was last asked for. */
+    private val guideAsked = mutableMapOf<String, Long>()
     private val guideLimit = kotlinx.coroutines.sync.Semaphore(4)
 
     /** The full-screen TV guide is open (over the Live tab), showing [guideGenre]'s channels. */
@@ -381,7 +391,11 @@ class AppViewModel : ViewModel() {
      * try is repeated twice (5 s, then 15 s later), and after that the row shows "No information".
      */
     fun loadGuide(c: Channel) {
-        if (!guideAsked.add(c.id)) return
+        val at = System.currentTimeMillis()
+        val asked = guideAsked[c.id]
+        // A row holds the next dozen programmes: once they are nearly used up, more are fetched (2.13).
+        if (asked != null && !guideStale(epg[c.id], asked, at)) return
+        guideAsked[c.id] = at
         viewModelScope.launch {
             var list: List<EpgEntry>? = null
             var why: String? = null
@@ -423,6 +437,16 @@ class AppViewModel : ViewModel() {
         /** A guide row's tries: wait before each (ms). */
         val GUIDE_RETRY_WAITS = longArrayOf(0L, 5_000L, 15_000L)
         const val GUIDE_TRY_MS = 20_000L
+
+        /** Whether a guide row asked for at [asked] is due another look: it ends within 3 hours, or was empty. */
+        internal fun guideStale(row: List<EpgEntry>?, asked: Long, now: Long): Boolean {
+            val since = now - asked
+            return when {
+                row == null -> false // still on its way
+                row.isEmpty() -> since > 3 * 3_600_000L
+                else -> since > 30 * 60_000L && row.maxOf { it.end } < now + 3 * 3_600_000L
+            }
+        }
     }
 
     fun loadEpg(c: Channel) {
@@ -556,6 +580,14 @@ class AppViewModel : ViewModel() {
         }
     }
 
+    /** After "Couldn't load": asks for the same page again (2.13). */
+    fun retry(kind: VodKind, cat: String, view: VodView = VodView()) {
+        val l = if (cat == SEARCH) sectionList(kind) else list(kind, cat, view)
+        if (l.loading) return
+        l.hasMore = true
+        if (cat == SEARCH) loadSearch(kind, sectionQuery[kind].orEmpty()) else loadMore(kind, cat, view)
+    }
+
     /** Sort and letter per category ("kind/cat"); sort starts from the last one picked. */
     val vodViews = mutableStateMapOf<String, VodView>()
     fun viewOf(kind: VodKind, cat: String): VodView = vodViews["$kind/$cat"] ?: VodView(az = AppGraph.settings.categorySortAz)
@@ -590,7 +622,7 @@ class AppViewModel : ViewModel() {
                 l.hasMore = page.hasMore && page.fetched > 0 && !page.pastLetter(letter, view.az)
                 l.error = null
             } catch (e: Exception) {
-                l.error = e.message
+                l.error = e.message ?: "no answer"
                 l.hasMore = false
             } finally {
                 l.loading = false
@@ -610,8 +642,11 @@ class AppViewModel : ViewModel() {
                 val sources = mutableListOf<List<VodItem>>()
                 var page = 0
                 val all = mutableListOf<VodItem>()
+                var failure: Throwable? = null
                 while (all.size < ADDED_MAX && page < 4) {
-                    val p = runCatching { c.vodPage(kind, "*", ++page) }.getOrNull() ?: break
+                    val got = runCatching { c.vodPage(kind, "*", ++page) }
+                    failure = failure ?: got.exceptionOrNull()
+                    val p = got.getOrNull() ?: break
                     all += p.items
                     if (!p.hasMore || p.fetched == 0) break
                 }
@@ -620,11 +655,13 @@ class AppViewModel : ViewModel() {
                     val showCats = categories[kind].orEmpty().filter { it.id.startsWith(StalkerClient.VOD_PREFIX) }.take(12)
                     for (g in showCats) runCatching { c.vodPage(kind, g.id, 1).items }.getOrNull()?.let { sources += it }
                 }
+                // Nothing at all because the portal didn't answer is a failure, not an empty list.
+                if (sources.all { it.isEmpty() }) failure?.let { throw it }
                 l.items.clear()
                 l.items.addAll(newestFirst(sources, ADDED_MAX))
                 l.error = null
-            } catch (e: Exception) {
-                l.error = e.message
+            } catch (e: Throwable) {
+                l.error = e.message ?: "no answer"
             } finally {
                 l.hasMore = false
                 l.loading = false
@@ -639,15 +676,24 @@ class AppViewModel : ViewModel() {
     var episodeFocus by mutableStateOf<String?>(null)
 
     fun openDetails(item: VodItem, focusLastEpisode: Boolean = false) {
-        seasons = emptyList()
         episodeFocus = if (focusLastEpisode) item.id else null
         push(Route.Details(item))
-        if (item.kind == VodKind.SERIES) {
-            seasonsLoading = true
-            viewModelScope.launch {
-                seasons = runCatching { client?.seasons(item) }.getOrNull() ?: emptyList()
-                seasonsLoading = false
-            }
+        loadSeasons(item)
+    }
+
+    /** [item]'s seasons, for its page. An answer still on its way for the show opened before is dropped (2.13). */
+    fun loadSeasons(item: VodItem) {
+        seasonsJob?.cancel()
+        seasons = emptyList()
+        seasonsFailed = false
+        seasonsLoading = item.kind == VodKind.SERIES
+        if (item.kind != VodKind.SERIES) return
+        seasonsJob = viewModelScope.launch {
+            val got = runCatching { client?.seasons(item) }
+            ensureActive()
+            seasons = got.getOrNull() ?: emptyList()
+            seasonsFailed = got.isFailure
+            seasonsLoading = false
         }
     }
 
@@ -669,8 +715,9 @@ class AppViewModel : ViewModel() {
                 val s = async { runCatching { client?.vodPage(VodKind.SERIES, "*", 1, q.trim())?.items }.getOrNull() ?: emptyList() }
                 // Shows a portal files under Movies are listed with the series.
                 val (films, vodShows) = m.await().partition { it.kind == VodKind.MOVIE }
-                searchMovies = films
-                searchSeries = s.await().map { it.copy(kind = VodKind.SERIES) } + vodShows
+                // One id can come back twice (in both sections, or on overlapping lists): each title once.
+                searchMovies = films.distinctBy { it.id }
+                searchSeries = (s.await().map { it.copy(kind = VodKind.SERIES) } + vodShows).distinctBy { it.id }
             } finally {
                 searching = false
             }

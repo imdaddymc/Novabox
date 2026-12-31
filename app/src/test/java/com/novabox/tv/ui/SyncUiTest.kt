@@ -28,7 +28,7 @@ class SyncUiTest {
         AppGraph.profiles.upsert(p); AppGraph.profiles.activeId = p.id
         ctx.getSharedPreferences("sync", Context.MODE_PRIVATE).edit().putString("code", "K7QM2XRA").putString("server", "https://lodestar-r33n.onrender.com").putLong("last", System.currentTimeMillis() - 120000).commit()
         AppGraph.resetForTests(); AppGraph.init(ctx)
-        val vm = AppViewModel()
+        val vm = AppViewModel().apply { settingsSection = SettingsSection.SYNC }
         rule.setContent { NovaTheme { ScreenBackground { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(40.dp)) { SettingsScreen(vm) } } } }
         shows("K7QM-2XRA"); shows("Sync now"); shows("Turn off sync"); shows("Server: lodestar-r33n.onrender.com")
     }
@@ -37,7 +37,7 @@ class SyncUiTest {
         AppGraph.resetForTests(); AppGraph.init(ctx)
         val p = Profile(name = "Living room", portalUrl = "http://z1.example.net/stalker_portal/c/", mac = "00:1A:79:4F:22:10")
         AppGraph.profiles.upsert(p); AppGraph.profiles.activeId = p.id
-        val vm = AppViewModel()
+        val vm = AppViewModel().apply { settingsSection = SettingsSection.SYNC }
         rule.setContent { NovaTheme { ScreenBackground { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(40.dp)) { SettingsScreen(vm) } } } }
         shows("Turn on sync"); shows("Enter a code")
     }

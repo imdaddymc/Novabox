@@ -38,22 +38,37 @@ class SettingsOrderTest {
         val vm = AppViewModel()
         rule.setContent { NovaTheme { ScreenBackground { SettingsScreen(vm) } } }
 
+        // Opens on App updates, the first section.
         rule.onNodeWithText("Check for updates").assertIsDisplayed()
-        assertTrue(top("APP UPDATES") < top("Check for updates"))
+        assertTrue(top("App updates") < top("Portal profiles"))
+        assertTrue(top("Portal profiles") < top("Sync and backup"))
         assertTrue(top("Check for updates") < top("Automatic updates:"))
-        assertTrue(top("Automatic updates:") < top("SYNC AND BACKUP"))
-        assertTrue(top("SYNC AND BACKUP") < top("NETWORK"))
 
         fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; rule.waitForIdle() }
         fun on(label: String) = rule.onAllNodes(isFocused() and (hasText(label, substring = true) or hasAnyDescendant(hasText(label, substring = true))), useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
-        press(Key.DirectionDown) // first focus: the profile's buttons
-        repeat(3) { if (!on("Check for updates")) press(Key.DirectionRight) }
-        repeat(6) { if (!on("Check for updates")) press(Key.DirectionUp) }
-        assertTrue("The remote reaches Check for updates", on("Check for updates"))
+        press(Key.DirectionDown) // first focus: the section list
+        assertTrue("Focus starts on App updates", on("App updates"))
+        press(Key.DirectionRight)
+        assertTrue("Right goes to Check for updates", on("Check for updates"))
         press(Key.DirectionDown)
         assertTrue("Down goes on to Automatic updates", on("Automatic updates:"))
-        press(Key.DirectionDown)
-        assertTrue("then on to Sync", on("Turn on sync"))
+        press(Key.DirectionLeft)
+        assertTrue("Left comes back to the section", on("App updates"))
+        // Every section shows as the remote moves along the list, and Back returns to it.
+        for (s in SettingsSection.entries.drop(1)) {
+            press(Key.DirectionDown); assertTrue("Down reaches ${s.label}", on(s.label) && vm.settingsSection == s)
+            if (s == SettingsSection.PICTURE) {
+                press(Key.DirectionRight); rule.waitUntil("Right goes to its first setting", 3000) { on("Best quality") }
+                press(Key.DirectionLeft); assertTrue(on(s.label))
+            }
+        }
+        press(Key.DirectionRight)
+        assertTrue("Right goes into Developer tools", on("developer tools"))
+        press(Key.Back)
+        assertTrue("Back returns to the list", on("Developer tools") && vm.settingsSection == SettingsSection.DEVELOPER)
+        press(Key.Back)
+        rule.waitUntil(3000) { on("App updates") }
+        assertTrue("and then to the top of it", vm.settingsSection == SettingsSection.UPDATES)
     }
 }

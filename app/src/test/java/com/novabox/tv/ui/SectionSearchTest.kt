@@ -77,10 +77,12 @@ class SectionSearchTest {
 
     @After fun tearDown() = server.shutdown()
 
-    private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
+    /** Compose's own watcher for state written outside a frame stays tied to the first test's main thread in a test run. */
+    private fun told() = rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+    private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; told(); rule.waitForIdle() }
     private fun focusedText() = runCatching { rule.onNode(isFocused()).fetchSemanticsNode().config.toString() }.getOrElse { "none" }
     private fun focused(t: String) {
-        val ok = runCatching { rule.waitUntil(8000) { t in focusedText() } }.isSuccess
+        val ok = runCatching { rule.waitUntil(8000) { told(); t in focusedText() } }.isSuccess
         if (!ok) throw AssertionError("wanted $t; focused ${focusedText()}")
     }
     private fun shown(t: String) = rule.waitUntil(8000) { rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
@@ -123,7 +125,7 @@ class SectionSearchTest {
     /** OK opens the keyboard, then [text] and Done. The clock is stepped by hand: the blinking cursor never lets it go idle. */
     private fun type(text: String) {
         rule.mainClock.autoAdvance = false
-        fun step() = repeat(10) { rule.mainClock.advanceTimeBy(50); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        fun step() = repeat(10) { told(); rule.mainClock.advanceTimeBy(50); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
         rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
         step()
         rule.onNode(hasSetTextAction()).performTextInput(text); step()
@@ -149,7 +151,7 @@ class SectionSearchTest {
         press(Key.DirectionRight); focused("Star Film 2")
         press(Key.DirectionCenter)
         rule.waitUntil(5000) { vm.route is Route.Details }
-        rule.runOnUiThread { vm.pop() }
+        rule.runOnUiThread { vm.pop() }; told()
         focused("Star Film 2")
         // ▲ reaches the search box, OK types another; nothing found puts focus back on the box.
         press(Key.DirectionUp); focused("star")

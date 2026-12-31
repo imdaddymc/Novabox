@@ -1,7 +1,7 @@
 {
-  "versionCode": 70,
-  "versionName": "2.12.0",
-  "notes": "Lodestar 2.12.0: moving along a film's or episode's timeline shows a small picture of the spot it would start at. OK starts there, Back returns to where you were.",
+  "versionCode": 72,
+  "versionName": "2.13.1",
+  "notes": "Lodestar 2.13.1: categories in the player's channel list, a Next episode button, Settings in sections, and icon buttons show their names when highlighted. Also fixes seven bugs, including the old channel coming back after you change channel and Back needing two presses in the player menus.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

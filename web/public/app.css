@@ -423,3 +423,16 @@ html.tablet .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
 .sync-code { font: 700 clamp(30px, 6vw, 42px)/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent, #7aa2ff); margin: 14px 0 6px; user-select: all; }
 .sync-join .two { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .sync-join input { text-transform: uppercase; letter-spacing: .08em; }
+
+/* Play on TV, for browsers without Google's Cast button */
+.icon-btn.tv-on { color: var(--gold); }
+#p-tv { flex: none; }
+.tv-sheet { position: fixed; inset: 0; z-index: 60; background: rgba(3,6,14,.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+html.mobile .tv-sheet { align-items: flex-end; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.tv-box { width: 100%; max-width: 420px; max-height: 80vh; overflow-y: auto; background: #111829; border-radius: 18px; padding: 20px; }
+.tv-box h3 { margin: 0 0 10px; font-size: 20px; }
+.tv-dev { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 10px 14px; margin-top: 8px; border: 1px solid transparent; border-radius: 12px; background: #1c2540; color: var(--text); font-size: 16px; text-align: left; cursor: pointer; }
+.tv-dev.on { border-color: var(--gold); }
+.tv-dev.on .i { color: var(--gold); }
+.tv-dev small { display: block; color: var(--muted); font-size: 12px; }
+.tv-box .actions { margin-top: 16px; }

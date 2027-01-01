@@ -67,6 +67,18 @@ With ffmpeg on the server, live channels are repackaged for casting: H.264 up to
 else becomes 1080p H.264, and sound becomes AAC. If the Chromecast turns the copy down, Lodestar tries once more with
 everything converted to H.264, then shows why it failed.
 
+Providers' links often stop working after a few minutes. The server then asks the portal for a new one and carries on,
+so a cast isn't cut off.
+
+## Play on TV from an iPhone
+
+iPhone browsers (and Firefox and Safari) have no Cast button. There, Lodestar shows its own: the server finds the TVs on
+its network and starts the cast itself, so it has to run at home, on the TVs' network. Closing the player leaves the TV
+playing; press the Cast button and **Stop on TV** to end it. If a TV isn't found, name it yourself with
+`LODESTAR_TVS="Bedroom TV=192.168.1.20"`.
+
+Try it without a TV: `node tools/fake-tv.js`, then start the server with `LODESTAR_TVS="Test TV=127.0.0.1:8909"`.
+
 ## Sync and backup
 
 Settings → **Sync and backup** shows a short code, like `K7QM-2XRA`. Enter it on Lodestar for TV (Settings → Sync

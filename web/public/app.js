@@ -597,10 +597,13 @@ function renderPanel(list) {
     <div id="epgbox"><div class="muted small">Loading guide…</div></div>
     <div class="actions">
       <button class="btn primary" data-a="watch">${icon('play')}Watch</button>
+      <button class="btn" data-a="cast"${Cast.ready || Tv.usable ? '' : ' hidden'}>${icon('cast')}Cast</button>
       <button class="btn" data-a="fav">${icon(fav ? 'heart' : 'heartOutline').replace('class="i"', `class="i${fav ? ' fav-on' : ''}"`)}Favourite</button>
       ${inRecent ? `<button class="btn" data-a="unrecent">${icon('close')}Remove from Recent</button>` : ''}
     </div>`;
   $('[data-a=watch]', p).onclick = () => Player.openLive(c, list);
+  // Connected already: put this channel on the TV. Otherwise choose a TV first, and connecting sends it.
+  $('[data-a=cast]', p).onclick = () => (Cast.connected ? Player.openLive(c, list) : Cast.choose());
   $('[data-a=fav]', p).onclick = () => { favs.toggle('ch', c); renderPanel(list); renderGroups(); $(`#chlist .row[data-id="${CSS.escape(c.id)}"] .name`).innerHTML = `${esc(c.name)} ${favs.has('ch', c.id) ? '<span class="heart">♥</span>' : ''}`; };
   const ur = $('[data-a=unrecent]', p);
   if (ur) ur.onclick = () => { recent.remove(c.id); S.liveSel = null; renderGroups(); renderChannels(); };
@@ -988,7 +991,7 @@ async function viewSettings(token) {
           <div class="hint">Leave empty to use ${esc(castBase)}. It must be reachable from the TV, so not "localhost".</div></div>
       </div>
       <dl class="kv" style="margin-top:18px">
-        <dt>Casting</dt><dd>${Cast.ready ? '<span class="status-dot ok"></span>Ready' : `<span class="status-dot"></span>${esc(Cast.why())}`}</dd>
+        <dt>Casting</dt><dd>${Cast.ready ? '<span class="status-dot ok"></span>Ready' : Tv.usable ? `<span class="status-dot ok"></span>Ready, through Lodestar's server: ${esc(Tv.devices.map((d) => d.name).join(', '))}` : `<span class="status-dot"></span>${esc(Cast.why())}`}</dd>
         <dt>Live .ts channels on Chromecast</dt><dd>${serverStatus.ffmpeg ? '<span class="status-dot ok"></span>ffmpeg found on the server' : '<span class="status-dot"></span>Needs ffmpeg on the server'}</dd>
         <dt>Server addresses</dt><dd>${[location.origin, ...(serverStatus.lanUrls || [])].map(esc).join('<br>')}</dd>
         <dt>Version</dt><dd>Lodestar Web ${esc(serverStatus.version || '')}</dd>
@@ -1674,6 +1677,7 @@ const Cast = {
     this.rc = new cast.framework.RemotePlayerController(this.rp);
     const E = cast.framework.RemotePlayerEventType;
     this.rc.addEventListener(E.IS_CONNECTED_CHANGED, () => {
+      this.showButtons();
       if (this.rp.isConnected) Player.onCastConnected(); else Player.onCastDisconnected(this.lastTime);
     });
     this.rc.addEventListener(E.CURRENT_TIME_CHANGED, () => { if (this.rp.isConnected && this.rp.currentTime) this.lastTime = this.rp.currentTime; });
@@ -1684,13 +1688,28 @@ const Cast = {
       if (st === 'IDLE' && this.rp.isMediaLoaded === false && Player.casting && this.lastTime > 0 && Player.duration && this.lastTime > Player.duration - 15) Player.onCastEnded();
     });
     this.ready = true;
+    Tv.on = null;
+    this.showButtons();
     const slot = $('#cast-slot');
     slot.innerHTML = '';
     slot.appendChild(document.createElement('google-cast-launcher'));
   },
+  /** Opens the list of TVs: the browser's own where it has one, Lodestar's otherwise. */
+  choose() {
+    if (!this.ready) return Tv.show();
+    cast.framework.CastContext.getInstance().requestSession().catch(() => {}); // closed without choosing
+  },
+  /** Shows the Cast buttons in the player and the channel panel once casting is possible. */
+  showButtons() {
+    const can = this.ready || Tv.usable;
+    $('#p-tv').hidden = !can;
+    $('#p-tv').classList.toggle('tv-on', this.connected);
+    const b = $('#chpanel [data-a=cast]');
+    if (b) b.hidden = !can;
+  },
   get resumed() { return cast.framework.CastContext.getInstance().getSessionState() === cast.framework.SessionState.SESSION_RESUMED; },
-  get connected() { return this.ready && !!cast.framework.CastContext.getInstance().getCurrentSession(); },
-  deviceName() { try { return cast.framework.CastContext.getInstance().getCurrentSession().getCastDevice().friendlyName; } catch { return 'your TV'; } },
+  get connected() { return !!Tv.on || this.ready && !!cast.framework.CastContext.getInstance().getCurrentSession(); },
+  deviceName() { if (Tv.on) return Tv.on.name; try { return cast.framework.CastContext.getInstance().getCurrentSession().getCastDevice().friendlyName; } catch { return 'your TV'; } },
   /** Ways to send this stream, best first. The next one is tried when the Chromecast turns one down. */
   ways(info, live) {
     if (settings.castMode === 'direct') return ['direct'];
@@ -1699,6 +1718,7 @@ const Cast = {
     return info.type === 'mp4' || info.type === 'webm' ? ['asis', 'copy'] : ['copy'];
   },
   async load(info, meta, startAt, current = () => true) {
+    if (Tv.on) return Tv.load(info, meta, startAt, current);
     let last;
     this.release(info.src);
     for (const way of this.ways(info, meta.live)) {
@@ -1765,14 +1785,113 @@ const Cast = {
   release(except) {
     if (this.serving && this.serving !== except) { api('cast', { method: 'POST', body: { src: this.serving, stop: true } }).catch(() => {}); this.serving = ''; }
   },
-  stop() { this.release(); try { this.rc && this.rp.isMediaLoaded && this.rc.stop(); } catch {} },
-  playPause() { this.rc && this.rc.playOrPause(); },
-  seek(t) { if (!this.rc) return; this.rp.currentTime = t; this.rc.seek(); },
-  time() { return this.rp ? this.rp.currentTime : 0; },
-  duration() { return this.rp ? this.rp.duration : 0; },
-  paused() { return this.rp ? this.rp.isPaused : true; },
+  stop() { if (Tv.on) return; this.release(); try { this.rc && this.rp.isMediaLoaded && this.rc.stop(); } catch {} },
+  playPause() { if (Tv.on) return Tv.playPause(); this.rc && this.rc.playOrPause(); },
+  seek(t) { if (Tv.on) return Tv.control('seek', t); if (!this.rc) return; this.rp.currentTime = t; this.rc.seek(); },
+  time() { if (Tv.on) return Tv.time(); return this.rp ? this.rp.currentTime : 0; },
+  duration() { if (Tv.on) return (Tv.now && Tv.now.duration) || 0; return this.rp ? this.rp.duration : 0; },
+  paused() { if (Tv.on) return !!Tv.now && Tv.now.state === 'paused'; return this.rp ? this.rp.isPaused : true; },
 };
 window.Cast = Cast;
+
+// Google's Cast button doesn't exist on iPhones (or in Firefox and Safari). There, Lodestar's server starts the
+// cast on a TV in its own network, and this page is the remote. Closing the player leaves the TV playing.
+const Tv = {
+  devices: [], now: null, on: null, heardAt: 0, loading: false, sheet: null,
+  get usable() { return !Cast.ready && (this.devices.length > 0 || !!this.on); },
+  async refresh(scan = false) {
+    try { const r = await api(`tv${scan ? '?scan=1' : ''}`); this.devices = r.devices; this.heard(r.now); } catch {}
+    this.draw();
+  },
+  heard(now) {
+    this.now = now; this.heardAt = Date.now();
+    if (Cast.ready || this.loading) return;
+    // Already playing, started here before a reload or from another phone.
+    if (now && now.state !== 'error' && now.state !== 'ended') { if (!this.on || this.on.id !== now.device) { this.on = { id: now.device, name: now.deviceName }; this.draw(); } }
+    const mine = Player.open && Player.casting && Player.info;
+    if (!mine) { if (!now && this.on) { this.on = null; this.draw(); } return; }
+    if (!now) { const t = this.last || 0; this.on = null; this.draw(); return Player.onCastDisconnected(t); }
+    if (now.src !== Player.info.src) { Player.close(); return toast(`${now.deviceName} is now showing ${now.title}`); }
+    if (now.time) this.last = now.time;
+    Player.spin(now.state === 'buffering' || now.state === 'starting');
+    const pb = $('#p-buttons [data-act=play]');
+    if (pb) pb.innerHTML = icon(now.state === 'paused' ? 'play' : 'pause');
+    if (now.state === 'error' && $('#p-dialog').hidden) Player.failed(now.error);
+    if (now.state === 'ended' && !this.ended) { this.ended = true; Player.onCastEnded(); }
+  },
+  time() { const n = this.now; return n ? n.time + (n.state === 'playing' ? (Date.now() - this.heardAt) / 1000 : 0) : 0; },
+  async load(info, meta, startAt, current) {
+    this.loading = true; this.ended = false; this.last = startAt || 0;
+    try {
+      let { now } = await api('tv/play', { method: 'POST', body: { device: this.on.id, src: info.src, title: meta.title, sub: meta.sub, poster: meta.poster, startAt } });
+      for (let i = 0; i < 180; i++) {
+        if (!current()) return;
+        this.now = now; this.heardAt = Date.now();
+        if (!now || now.src !== info.src) throw new Error('Something else was started on the TV');
+        if (now.state === 'error') throw new Error(now.error);
+        if (now.state !== 'starting') return;
+        await sleep(700);
+        now = (await api('tv/now')).now;
+      }
+      throw new Error('The TV didn\'t start playing in time');
+    } finally { this.loading = false; }
+  },
+  async control(action, value) {
+    try { this.heard((await api('tv/control', { method: 'POST', body: { action, value } })).now); } catch (e) { toast(e.message); }
+    Player.updateTime();
+  },
+  playPause() { return this.control(this.now && this.now.state === 'paused' ? 'play' : 'pause'); },
+  async stop() {
+    this.hide();
+    this.on = null; // first, so the player doesn't take the stop for a lost TV
+    await this.control('stop');
+    this.draw();
+    if (Player.open && Player.casting) Player.onCastDisconnected(this.last || 0);
+  },
+  pick(d) {
+    this.hide();
+    const again = Player.open && Player.casting, t = this.time();
+    this.on = d;
+    this.draw();
+    if (again) { Player.spin(true); Player.castCurrent(Player.ctx.kind === 'live' ? 0 : t); } else Player.onCastConnected();
+  },
+  draw() {
+    Cast.showButtons();
+    if (Cast.ready) return;
+    if (!this.usable) return castPlaceholder();
+    $('#cast-slot').innerHTML = `<button class="icon-btn${this.on ? ' tv-on' : ''}" aria-label="Play on TV">${icon('cast')}</button>`;
+    $('#cast-slot').firstChild.onclick = () => this.show();
+  },
+  show() {
+    this.hide();
+    const el = this.sheet = document.createElement('div');
+    el.className = 'tv-sheet';
+    const list = () => {
+      const all = this.on && !this.devices.some((d) => d.id === this.on.id) ? [this.on, ...this.devices] : this.devices;
+      const n = this.on && this.now && this.now.state !== 'error' && this.now.state !== 'ended' ? this.now : null;
+      el.innerHTML = `<div class="tv-box" role="dialog" aria-label="Play on TV"><h3>Play on TV</h3>
+        ${n ? `<p class="muted small">${esc(n.deviceName)} is playing ${esc(n.title)}</p>` : ''}
+        ${all.map((d, i) => `<button class="tv-dev${this.on && this.on.id === d.id ? ' on' : ''}" data-i="${i}">${icon('cast')}<span>${esc(d.name)}<small>${esc(this.on && this.on.id === d.id ? 'Connected' : d.model || '')}</small></span></button>`).join('')}
+        <div class="actions">${this.on ? '<button class="btn primary" data-stop>Stop on TV</button>' : ''}<button class="btn" data-close>Close</button></div></div>`;
+      $$('[data-i]', el).forEach((b) => b.onclick = () => { const d = all[Number(b.dataset.i)]; if (this.on && this.on.id === d.id) this.hide(); else this.pick(d); });
+      $('[data-close]', el).onclick = () => this.hide();
+      if (this.on) $('[data-stop]', el).onclick = () => this.stop();
+    };
+    list();
+    el.onclick = (e) => { if (e.target === el) this.hide(); };
+    document.body.appendChild(el);
+    this.refresh(true).then(() => { if (this.sheet === el) list(); });
+  },
+  hide() { if (this.sheet) { this.sheet.remove(); this.sheet = null; } },
+  init() {
+    $('#p-tv').innerHTML = icon('cast');
+    $('#p-tv').onclick = (e) => { e.stopPropagation(); Cast.choose(); };
+    const ask = () => api('tv/now').then((r) => this.heard(r.now)).catch(() => {});
+    let n = 0;
+    setInterval(() => { if (!this.on || this.loading || document.hidden) return; if ((Player.open && Player.casting) || ++n % 5 === 0) ask(); }, 2000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !Cast.ready && active()) this.refresh(); });
+  },
+};
 
 function castPlaceholder() {
   const slot = $('#cast-slot');
@@ -1880,6 +1999,7 @@ async function boot() {
   await restoreProfiles();
   if (Sync.on) await Promise.race([Sync.run().catch(() => {}), sleep(8000)]);
   if (!profiles.length) { location.hash = '#/profile/new'; return route(); }
+  Tv.refresh();
   if (await connect()) route();
 }
 // Pick up what the TV changed: when the page comes back into view, and every few minutes.
@@ -1887,6 +2007,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => { if (Sync.on && document.visibilityState === 'visible') Sync.run().catch(() => {}); }, 5 * 60e3);
 
 Player.init();
+Tv.init();
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) try { screen.orientation.unlock(); } catch {} });
 castPlaceholder();
 if (window.cast && cast.framework) Cast.init();

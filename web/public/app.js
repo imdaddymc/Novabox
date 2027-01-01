@@ -587,6 +587,7 @@ function renderPanel(list) {
   const p = $('#chpanel');
   if (!p) return;
   const c = S.liveSel;
+  S.liveList = list;
   if (!c) { p.innerHTML = '<div class="empty">Choose a channel.</div>'; Preview.stop(); return; }
   const fav = favs.has('ch', c.id);
   const inRecent = recent.ids().includes(c.id);
@@ -1410,7 +1411,13 @@ const Player = {
       const t = this.video().currentTime || 0;
       this.spin(true);
       this.castCurrent(this.ctx.kind === 'live' ? 0 : t);
+      return;
     }
+    // Rejoined after a page reload: leave what the TV is showing alone.
+    if (this.open || Cast.resumed) return;
+    // Connected from the Live TV page: the channel in the preview is what should be on the TV.
+    if ($('#chpanel') && S.liveSel) this.openLive(S.liveSel, S.liveList);
+    else toast(`Connected to ${Cast.deviceName()}. Choose something to play.`, 5000);
   },
   onCastDisconnected(lastTime) {
     if (this.open && this.casting && this.info) {
@@ -1681,6 +1688,7 @@ const Cast = {
     slot.innerHTML = '';
     slot.appendChild(document.createElement('google-cast-launcher'));
   },
+  get resumed() { return cast.framework.CastContext.getInstance().getSessionState() === cast.framework.SessionState.SESSION_RESUMED; },
   get connected() { return this.ready && !!cast.framework.CastContext.getInstance().getCurrentSession(); },
   deviceName() { try { return cast.framework.CastContext.getInstance().getCurrentSession().getCastDevice().friendlyName; } catch { return 'your TV'; } },
   /** Ways to send this stream, best first. The next one is tried when the Chromecast turns one down. */

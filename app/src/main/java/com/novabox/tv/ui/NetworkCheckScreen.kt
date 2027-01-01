@@ -97,7 +97,7 @@ private fun CheckRow(n: Int, c: CheckResult) {
         Column(Modifier.weight(1f)) {
             Text(c.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (c.state == CheckState.PENDING) Palette.muted else Color.Unspecified)
             if (c.detail.isNotBlank()) {
-                Text(c.detail, fontSize = 13.sp, color = if (c.state == CheckState.FAIL) Palette.danger.copy(alpha = 0.9f) else Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(c.detail, fontSize = 13.sp, color = if (c.state == CheckState.FAIL) Palette.danger.copy(alpha = 0.9f) else Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

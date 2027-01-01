@@ -138,7 +138,11 @@ class NetworkDiagnostics(private val context: Context) {
             set(6, CheckState.FAIL, link.error?.let { "${channel.name}: $it" } ?: "Couldn't get a stream link for ${channel.name}")
             return@withContext
         }
-        val stream = download(link.value, seconds = 6, headers = client.playbackHeaders(), isStream = true)
+        val stream = try {
+            StreamTest(http, client.playbackHeaders()).run(link.value)
+        } catch (e: Exception) {
+            CheckState.FAIL to "Failed (${friendly(e)})"
+        }
         set(6, stream.first, "${channel.name}: ${stream.second}")
     }
 
@@ -187,13 +191,11 @@ class NetworkDiagnostics(private val context: Context) {
     }
 
     /** Downloads for up to [seconds] and reports the average speed. */
-    private fun download(url: String, seconds: Int, headers: Map<String, String> = emptyMap(), isStream: Boolean = false): Pair<CheckState, String> {
-        val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
-        val start = System.nanoTime()
+    private fun download(url: String, seconds: Int): Pair<CheckState, String> {
+        val req = Request.Builder().url(url).build()
         return try {
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return CheckState.FAIL to "Server refused (HTTP ${resp.code})"
-                val firstByteMs = (System.nanoTime() - start) / 1_000_000
                 val src = resp.body!!.byteStream()
                 val buf = ByteArray(64 * 1024)
                 var total = 0L
@@ -206,20 +208,12 @@ class NetworkDiagnostics(private val context: Context) {
                 }
                 val secs = ((System.nanoTime() - t0) / 1e9).coerceAtLeast(0.2)
                 val mbps = total * 8 / secs / 1_000_000
-                val speed = if (mbps >= 10) "%.0f Mbps".format(mbps) else "%.1f Mbps".format(mbps)
-                if (isStream) {
-                    when {
-                        total == 0L -> CheckState.FAIL to "No video data received"
-                        mbps < 0.5 -> CheckState.WARN to "Started in $firstByteMs ms but receiving only $speed. Expect buffering"
-                        else -> CheckState.OK to "Started in $firstByteMs ms · receiving $speed"
-                    }
-                } else {
-                    when {
-                        mbps < 5 -> CheckState.FAIL to "$speed. Too slow for HD; SD may buffer"
-                        mbps < 15 -> CheckState.WARN to "$speed. Fine for SD and HD, not enough for 4K"
-                        mbps < 25 -> CheckState.OK to "$speed. Good for HD, borderline for 4K"
-                        else -> CheckState.OK to "$speed. Good for HD and 4K"
-                    }
+                val speed = speedText(mbps)
+                when {
+                    mbps < 5 -> CheckState.FAIL to "$speed. Too slow for HD; SD may buffer"
+                    mbps < 15 -> CheckState.WARN to "$speed. Fine for SD and HD, not enough for 4K"
+                    mbps < 25 -> CheckState.OK to "$speed. Good for HD, borderline for 4K"
+                    else -> CheckState.OK to "$speed. Good for HD and 4K"
                 }
             }
         } catch (e: Exception) {

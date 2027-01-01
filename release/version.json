@@ -1,7 +1,7 @@
 {
-  "versionCode": 72,
-  "versionName": "2.13.1",
-  "notes": "Lodestar 2.13.1: categories in the player's channel list, a Next episode button, Settings in sections, and icon buttons show their names when highlighted. Also fixes seven bugs, including the old channel coming back after you change channel and Back needing two presses in the player menus.",
+  "versionCode": 73,
+  "versionName": "2.13.2",
+  "notes": "Lodestar 2.13.2: the network check's live stream test now measures the channel's video, so channels that play well no longer show a false 0.0 Mbps warning. Long results are no longer cut off.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

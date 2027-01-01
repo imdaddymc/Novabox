@@ -54,7 +54,7 @@ the red, green, yellow or blue buttons.
 - Account info from the portal (expiry date, plan)
 - The provider authorizes one MAC address per profile: NovaBox keeps the MAC you enter and never changes it.
   If the portal turns it down, the error screen shows the MAC that was sent
-- Network check (Settings → Run network check, or from the "Couldn't connect" screen): tests the TV's connection, internet access and speed, the portal's address, server and login, and a live stream, then says what to fix
+- Network check (Settings → Run network check, or from the "Couldn't connect" screen): tests the TV's connection, internet access and speed, the portal's address, server and login, and a live stream, then says what to fix. The stream is measured on its video and compared with what that channel needs, so a channel that plays well no longer shows a false 0.0 Mbps warning
 - **Free TV**: channels that broadcasters stream free to the public, by country (from the
   community list at iptv-org). No portal, profile or login needed; works even with no profiles set up.
   An **HD · 1080p and up** category, the sharpest feed of each channel first, and if a feed fails NovaBox

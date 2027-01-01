@@ -61,6 +61,12 @@ Being `https`, it can cast from any device, phones included. Things to know abou
 - Some providers block cloud (datacenter) addresses, and many allow one stream per MAC at a time. If the
   portal works on the TV but not here, run it on your PC instead
 
+## What a Chromecast gets
+
+With ffmpeg on the server, live channels are repackaged for casting: H.264 up to 1080p and HEVC are copied, anything
+else becomes 1080p H.264, and sound becomes AAC. If the Chromecast turns the copy down, Lodestar tries once more with
+everything converted to H.264, then shows why it failed.
+
 ## Sync and backup
 
 Settings → **Sync and backup** shows a short code, like `K7QM-2XRA`. Enter it on Lodestar for TV (Settings → Sync

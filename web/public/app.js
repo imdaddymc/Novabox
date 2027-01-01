@@ -1387,6 +1387,7 @@ const Player = {
     const ctx = this.ctx, info = this.info;
     this.stopLocal();
     this.casting = true;
+    this.keepTimer = setInterval(() => api('keepalive').catch(() => {}), 120e3);
     this.wake();
     this.video().hidden = true;
     $('#cast-art').hidden = false;
@@ -1396,9 +1397,10 @@ const Player = {
     img.onerror = () => { img.onerror = null; img.src = 'icon.svg'; };
     this.drawButtons();
     try {
-      await Cast.load(info, { title: ctx.title, sub: ctx.sub, poster: ctx.poster, live: ctx.kind === 'live' }, startAt || 0);
-      this.spin(false);
+      await Cast.load(info, { title: ctx.title, sub: ctx.sub, poster: ctx.poster, live: ctx.kind === 'live' }, startAt || 0, () => this.casting && this.info === info);
+      if (this.info === info) this.spin(false);
     } catch (e) {
+      if (!this.casting || this.info !== info) return;
       this.spin(false);
       this.failed(`The Chromecast couldn't load it: ${e.message || e}`);
     }
@@ -1413,6 +1415,7 @@ const Player = {
   onCastDisconnected(lastTime) {
     if (this.open && this.casting && this.info) {
       this.casting = false;
+      Cast.release();
       toast('Casting stopped. Playing here.');
       this.playLocal(this.info, this.ctx.kind === 'live' ? 0 : lastTime);
       this.drawButtons();
@@ -1680,24 +1683,47 @@ const Cast = {
   },
   get connected() { return this.ready && !!cast.framework.CastContext.getInstance().getCurrentSession(); },
   deviceName() { try { return cast.framework.CastContext.getInstance().getCurrentSession().getCastDevice().friendlyName; } catch { return 'your TV'; } },
-  async load(info, meta, startAt) {
+  /** Ways to send this stream, best first. The next one is tried when the Chromecast turns one down. */
+  ways(info, live) {
+    if (settings.castMode === 'direct') return ['direct'];
+    if (!serverStatus.ffmpeg) return ['asis'];
+    if (live) return ['copy', 'h264'];
+    return info.type === 'mp4' || info.type === 'webm' ? ['asis', 'copy'] : ['copy'];
+  },
+  async load(info, meta, startAt, current = () => true) {
+    let last;
+    this.release(info.src);
+    for (const way of this.ways(info, meta.live)) {
+      try { return await this.loadWay(way, info, meta, startAt, current); }
+      catch (e) { last = e; console.warn(`cast (${way}): ${e.message}`); }
+      if (!current() || !this.connected) return;
+    }
+    throw last;
+  },
+  async loadWay(way, info, meta, startAt, current) {
     const session = cast.framework.CastContext.getInstance().getCurrentSession();
     if (!session) throw new Error('No Cast session');
-    const direct = settings.castMode === 'direct';
-    let url, type;
-    if (direct) {
+    let url, type, seg = 'ts';
+    if (way === 'direct') {
       url = info.direct;
       type = info.type === 'hls' ? 'application/x-mpegURL' : info.type === 'mp4' ? 'video/mp4' : info.type === 'ts' ? 'video/mp2t' : 'video/mp4';
-    } else {
+    } else if (way === 'asis') {
       url = new URL(info.castSrc, this.base() + '/').href;
       type = info.castType;
+    } else {
+      this.serving = info.src;
+      const r = await api('cast', { method: 'POST', body: { src: info.src, mode: way } });
+      if (!current()) return;
+      url = new URL(r.src, this.base() + '/').href;
+      type = 'application/x-mpegURL';
+      seg = r.seg;
     }
-    if (!direct && /^(localhost|127\.)/.test(new URL(url).hostname)) throw new Error('The Chromecast can\'t reach "localhost". Set the cast address in Settings.');
+    if (way !== 'direct' && /^(localhost|127\.)/.test(new URL(url).hostname)) throw new Error('The Chromecast can\'t reach "localhost". Set the cast address in Settings.');
     const mi = new chrome.cast.media.MediaInfo(url, type);
     mi.streamType = meta.live ? chrome.cast.media.StreamType.LIVE : chrome.cast.media.StreamType.BUFFERED;
     if (type === 'application/x-mpegURL') {
-      mi.hlsSegmentFormat = chrome.cast.media.HlsSegmentFormat.TS;
-      mi.hlsVideoSegmentFormat = chrome.cast.media.HlsVideoSegmentFormat.MPEG2_TS;
+      mi.hlsSegmentFormat = seg === 'fmp4' ? chrome.cast.media.HlsSegmentFormat.FMP4 : chrome.cast.media.HlsSegmentFormat.TS;
+      mi.hlsVideoSegmentFormat = seg === 'fmp4' ? chrome.cast.media.HlsVideoSegmentFormat.FMP4 : chrome.cast.media.HlsVideoSegmentFormat.MPEG2_TS;
     }
     const md = new chrome.cast.media.GenericMediaMetadata();
     md.title = meta.title;
@@ -1710,8 +1736,28 @@ const Cast = {
     this.lastTime = startAt || 0;
     const err = await session.loadMedia(req);
     if (err) throw new Error(typeof err === 'string' ? err : (err.description || err.code || 'load failed'));
+    await this.waitPlaying(session, current, /^\/cast\/([^/]+)/.exec(new URL(url).pathname));
   },
-  stop() { try { this.rc && this.rp.isMediaLoaded && this.rc.stop(); } catch {} },
+  /** "Loaded" only means the TV took the address. This waits until it plays, or says why it doesn't. */
+  async waitPlaying(session, current, tok) {
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (!current() || !this.connected) return;
+      const m = session.getMediaSession();
+      if (m && (m.playerState === 'PLAYING' || m.playerState === 'PAUSED')) return;
+      if (!m || (m.playerState === 'IDLE' && m.idleReason)) { if (i > 2) break; }
+    }
+    if (tok) {
+      const r = await api(`castseen?tok=${tok[1]}`).catch(() => null);
+      if (r && !r.seen) throw new Error(`it never asked ${this.base()} for the video`);
+    }
+    throw new Error('it fetched the video but couldn\'t play it');
+  },
+  /** Ends the server's side of the last cast, so it stops using the provider's connection. */
+  release(except) {
+    if (this.serving && this.serving !== except) { api('cast', { method: 'POST', body: { src: this.serving, stop: true } }).catch(() => {}); this.serving = ''; }
+  },
+  stop() { this.release(); try { this.rc && this.rp.isMediaLoaded && this.rc.stop(); } catch {} },
   playPause() { this.rc && this.rc.playOrPause(); },
   seek(t) { if (!this.rc) return; this.rp.currentTime = t; this.rc.seek(); },
   time() { return this.rp ? this.rp.currentTime : 0; },

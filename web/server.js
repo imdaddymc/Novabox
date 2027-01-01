@@ -13,7 +13,7 @@ const { Readable } = require('stream');
 const sync = require('./lib/sync');
 const { StalkerClient, PortalRefused, normalizeMac, defaultSerial, defaultDeviceId, defaultUserAgent } = require('./lib/stalker');
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD = process.env.LODESTAR_PASSWORD || '';
@@ -21,6 +21,8 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL ||
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SECRET = process.env.LODESTAR_SECRET || 'lodestar-web';
+// ffprobe comes with ffmpeg and sits next to it.
+const FFPROBE = process.env.FFPROBE || path.join(path.dirname(FFMPEG), path.basename(FFMPEG).replace(/ffmpeg/i, 'ffprobe'));
 const HAS_FFMPEG = (() => { try { return spawnSync(FFMPEG, ['-version'], { timeout: 5000 }).status === 0; } catch { return false; } })();
 const CAST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lodestar-cast-'));
 
@@ -29,7 +31,7 @@ const CAST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lodestar-cast-'));
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-  '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.ico': 'image/x-icon',
+  '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.m4s': 'video/iso.segment', '.mp4': 'video/mp4', '.ico': 'image/x-icon',
 };
 
 function send(res, status, body, headers = {}) {
@@ -263,62 +265,120 @@ async function relay(req, res, tok, rest) {
 }
 
 // ---------------------------------------------------------------- ffmpeg to HLS (for Chromecast)
-// The Chromecast's standard receiver plays HLS and MP4, not a raw MPEG-TS stream or MKV, so those
-// are repackaged on the fly: video copied as is, audio turned into AAC.
+// The Chromecast is picky: no raw MPEG-TS or MKV, no MP2 audio, HEVC only in fMP4 segments, H.264 only
+// up to 1080p. So what it gets is repackaged on the fly: video copied when the Chromecast can take it,
+// turned into 1080p H.264 when it can't (or when the browser asks for mode "h264" after a failed try),
+// and audio always turned into AAC.
 
-const casts = new Map(); // token -> { proc, dir, used, live }
-function startCast(tok) {
+const casts = new Map(); // token -> { proc, dir, used, live, mode, seg, seen }
+// ffmpeg reads through this server's own relay, so a stream server sees the same requests as for the browser.
+const selfUrl = (tok, type) => `http://${/^(0\.0\.0\.0|::)$/.test(HOST) ? '127.0.0.1' : HOST}:${PORT}/s/${tok}/${type === 'hls' ? 'index.m3u8' : 'stream'}`;
+// Newer ffmpeg versions refuse HLS pieces with unusual names unless told otherwise.
+const HLS_INPUT = (() => {
+  if (!HAS_FFMPEG) return [];
+  const help = String(spawnSync(FFMPEG, ['-hide_banner', '-h', 'demuxer=hls'], { timeout: 5000 }).stdout || '');
+  return ['-allowed_extensions', 'ALL', ...(/allowed_segment_extensions/.test(help) ? ['-allowed_segment_extensions', 'ALL'] : []),
+    ...(/extension_picky/.test(help) ? ['-extension_picky', '0'] : [])];
+})();
+
+function probe(tok) {
+  const s = streams.get(tok);
+  const type = streamType(s.url);
+  return new Promise((done) => {
+    const p = spawn(FFPROBE, ['-v', 'error', ...(type === 'hls' ? HLS_INPUT : []), '-show_entries', 'stream=index,codec_type,codec_name,width,height,pix_fmt,avg_frame_rate', '-of', 'json', selfUrl(tok, type)],
+      { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    const timer = setTimeout(() => p.kill('SIGKILL'), 15e3);
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => { clearTimeout(timer); done([]); });
+    p.on('close', () => { clearTimeout(timer); try { done(JSON.parse(out).streams || []); } catch { done([]); } });
+  });
+}
+
+/** Which picture to cast and how: copied as is where a Chromecast plays it, otherwise as H.264. */
+function castPlan(list, mode) {
+  const vids = list.filter((x) => x.codec_type === 'video' && x.height);
+  const audio = list.find((x) => x.codec_type === 'audio');
+  const plainH264 = (v) => v.codec_name === 'h264' && v.height <= 1088 && /^yuvj?420p$/.test(v.pix_fmt || '');
+  const tallest = (l) => l.sort((a, b) => b.height - a.height)[0];
+  const v = tallest(vids.filter(plainH264)) || tallest([...vids]);
+  const about = v ? `${v.codec_name} ${v.width}x${v.height} ${v.avg_frame_rate || ''}, ${audio ? audio.codec_name : 'no'} audio` : 'unknown format';
+  const copy = mode !== 'h264' && (!v || plainH264(v) || (v.codec_name === 'hevc' && /^yuv420p(10le)?$/.test(v.pix_fmt || '')));
+  const fmp4 = copy && !!v && v.codec_name === 'hevc';
+  return { map: v ? `0:${v.index}` : '0:v:0?', copy, seg: fmp4 ? 'fmp4' : 'ts', about };
+}
+
+function stopCast(tok) {
+  const c = casts.get(tok);
+  if (!c) return;
+  casts.delete(tok);
+  try { c.proc.kill('SIGKILL'); } catch {}
+  fs.rm(c.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }, () => {});
+}
+
+const starting = new Map(); // token|mode -> promise, so two requests don't start two ffmpegs
+function startCast(tok, mode = '') {
+  const c = casts.get(tok);
+  if (c && (!mode || c.mode === mode) && (c.proc.exitCode === null || !c.live)) return Promise.resolve(c);
+  const key = `${tok}|${mode}`;
+  if (!starting.has(key)) starting.set(key, launchCast(tok, mode || 'copy').finally(() => starting.delete(key)));
+  return starting.get(key);
+}
+async function launchCast(tok, mode) {
   const s = streams.get(tok);
   if (!s) return null;
-  let c = casts.get(tok);
-  if (c && c.proc.exitCode === null) return c;
-  const dir = path.join(CAST_DIR, tok);
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+  stopCast(tok);
+  const plan = castPlan(await probe(tok), mode);
+  const dir = fs.mkdtempSync(path.join(CAST_DIR, 'c'));
   const live = s.live !== false;
-  const hdr = Object.entries(s.headers).filter(([k]) => k !== 'User-Agent').map(([k, v]) => `${k}: ${v}\r\n`).join('');
-  const args = ['-hide_banner', '-loglevel', 'error', '-user_agent', s.headers['User-Agent'] || 'Lodestar', '-headers', hdr,
-    '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-i', s.url,
-    '-map', '0:v:0?', '-map', '0:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
+  const type = streamType(s.url);
+  const args = ['-hide_banner', '-loglevel', 'error', ...(type === 'hls' ? HLS_INPUT : []), '-i', selfUrl(tok, type),
+    '-map', plan.map, '-map', '0:a:0?', '-sn', '-dn',
+    ...(plan.copy ? ['-c:v', 'copy', ...(plan.seg === 'fmp4' ? ['-tag:v', 'hvc1'] : [])]
+      : ['-vf', "scale=-2:'min(1080,ih)',fps=30,format=yuv420p", '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level', '4.1', '-b:v', '6M', '-maxrate', '8M', '-bufsize', '12M', '-g', '60', '-sc_threshold', '0']),
+    '-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-ar', '48000',
     '-f', 'hls', '-hls_time', live ? '2' : '4',
     ...(live ? ['-hls_list_size', '8', '-hls_flags', 'delete_segments+omit_endlist'] : ['-hls_list_size', '0', '-hls_playlist_type', 'event']),
-    '-hls_segment_filename', path.join(dir, 'seg%05d.ts'), path.join(dir, 'index.m3u8')];
+    ...(plan.seg === 'fmp4' ? ['-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4'] : []),
+    '-hls_segment_filename', path.join(dir, plan.seg === 'fmp4' ? 'seg%05d.m4s' : 'seg%05d.ts'), path.join(dir, 'index.m3u8')];
+  log('cast', `${plan.about}: ${plan.copy ? 'copying the video' : 'converting to H.264'} (${plan.seg})`);
   const proc = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-  proc.on('error', () => {});
-  proc.on('exit', (code) => { if (code) log('cast', `ffmpeg stopped (${code}): ${err.trim().split('\n').pop() || ''}`); });
-  c = { proc, dir, used: Date.now(), live, err: () => err };
+  proc.on('error', (e) => { err += e.message; });
+  const c = { proc, dir, used: Date.now(), live, mode, seg: plan.seg, about: plan.about, copy: plan.copy, seen: false, err: () => err.replace(/https?:\/\/\S+/g, 'the stream') };
+  proc.on('exit', (code) => { if (code) log('cast', `ffmpeg stopped (${code}): ${c.err().trim().split('\n').pop() || ''}`); });
   casts.set(tok, c);
   return c;
 }
 setInterval(() => {
   const now = Date.now();
-  for (const [k, c] of casts) {
-    if (now - c.used > (c.live ? 60e3 : 30 * 60e3)) {
-      try { c.proc.kill('SIGKILL'); } catch {}
-      fs.rmSync(c.dir, { recursive: true, force: true });
-      casts.delete(k);
-    }
-  }
+  for (const [k, c] of casts) if (now - c.used > (c.live ? 60e3 : 30 * 60e3)) stopCast(k);
 }, 15e3).unref();
+
+/** Waits for the first segments, so the receiver starts with a playable list. */
+async function castReady(c) {
+  const p = path.join(c.dir, 'index.m3u8');
+  for (let i = 0; i < 125; i++) {
+    c.used = Date.now();
+    let list = '';
+    try { list = fs.readFileSync(p, 'utf8'); } catch {}
+    if ((list.match(/^seg/gm) || []).length >= 2 || /ENDLIST/.test(list)) return true;
+    if (c.proc.exitCode !== null) return false;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
 
 async function serveCast(req, res, tok, file) {
   if (!HAS_FFMPEG) return send(res, 501, 'ffmpeg is not installed on the server', cors);
-  if (!/^(index\.m3u8|seg\d+\.ts)$/.test(file)) return send(res, 404, 'Not found', cors);
-  const c = file === 'index.m3u8' ? startCast(tok) : casts.get(tok);
+  if (!/^(index\.m3u8|init\.mp4|seg\d+\.(ts|m4s))$/.test(file)) return send(res, 404, 'Not found', cors);
+  const c = file === 'index.m3u8' ? await startCast(tok) : casts.get(tok);
   if (!c) return send(res, 404, 'Stream expired', cors);
   c.used = Date.now();
-  const p = path.join(c.dir, file);
-  if (file === 'index.m3u8') {
-    // Wait for the first segments, so the receiver starts with a playable list.
-    for (let i = 0; i < 100; i++) {
-      if (fs.existsSync(p) && (fs.readFileSync(p, 'utf8').match(/\.ts/g) || []).length >= 2) break;
-      if (c.proc.exitCode !== null) return send(res, 502, `Could not repackage the stream: ${c.err().trim() || 'ffmpeg stopped'}`, cors);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-  }
-  fs.readFile(p, (e, data) => {
+  if (!c.seen && /CrKey/.test(req.headers['user-agent'] || '')) { c.seen = true; log('cast', 'the Chromecast is fetching the stream'); }
+  if (file === 'index.m3u8' && !await castReady(c)) return send(res, 502, `Could not repackage the stream: ${c.err().trim() || 'it sent no video in time'}`, cors);
+  fs.readFile(path.join(c.dir, file), (e, data) => {
     if (e) return send(res, 404, 'Not ready', cors);
     res.writeHead(200, { ...cors, 'Content-Type': MIME[path.extname(file)], 'Cache-Control': 'no-store' });
     res.end(data);
@@ -358,6 +418,21 @@ async function api(req, res, url) {
     let data = { profiles: [], history: {} };
     if (raw) try { data = JSON.parse(raw); } catch {}
     return send(res, 200, data);
+  }
+  if (route === 'cast' && req.method === 'POST') {
+    // Gets a stream ready for the Chromecast before it is told to play it, so a failure has a reason.
+    const { src, mode, stop } = await readJson(req);
+    const m = /^\/s\/([A-Za-z0-9_-]+)\//.exec(src || '');
+    if (stop) { if (m) stopCast(m[1]); return send(res, 200, { ok: true }); }
+    if (!HAS_FFMPEG) return send(res, 501, { error: 'Casting this needs ffmpeg on the server.' });
+    const c = m && await startCast(m[1], mode === 'h264' ? 'h264' : 'copy');
+    if (!c) return send(res, 404, { error: 'Stream expired. Press play again.' });
+    if (!await castReady(c)) return send(res, 502, { error: `Could not repackage the stream: ${c.err().trim().split('\n').pop() || 'it sent no video in time'}` });
+    return send(res, 200, { src: `/cast/${m[1]}/index.m3u8`, seg: c.seg, about: c.about, copy: c.copy });
+  }
+  if (route === 'castseen') {
+    const c = casts.get(url.searchParams.get('tok') || '');
+    return send(res, 200, { seen: !!(c && c.seen) });
   }
   if (route === 'defaults') {
     const mac = normalizeMac(url.searchParams.get('mac') || '');

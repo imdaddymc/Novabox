@@ -6,11 +6,14 @@ Android TV app (portal URL + MAC address) and has the same look and the main fea
 - **Live TV**: groups, channel filter, now/next with progress, a silent live preview, Recent and Favourites
 - **TV guide**: channels against time, follows the clock, click a show to watch the channel
 - **Movies and Series**: categories, posters, details, seasons and episodes, Continue watching with resume,
-  watched ticks, Up next with a 10-second countdown. Shows that a portal files under Movies move to Series
+  watched ticks, Up next with a 10-second countdown. Shows that a portal files under Movies move to Series.
+  A show whose latest episode is finished stays in Continue watching as "Next: S2 · E4" until its last one;
+  the ✕ on a card takes it off
+- **Colours**: the TV app's four flat colour schemes (Settings → Colours), remembered and synced between browsers
 - **Favourites**, **Search** (channels, films, series), **Settings** (profiles with all the MAG STB fields, account info)
 - **Player**: hls.js for HLS, mpegts.js for live .ts, the browser for MP4. Audio and subtitle pickers, scrub bar,
   ▲ ▼ channel zapping, channel list, retries then "Try again"
-- **Chromecast / Google TV**: the Cast button in the top bar. Start casting before or during playback; the
+- **Chromecast / Google TV**: the Cast button in the menu. Start casting before or during playback; the
   player becomes a remote (play/pause, seek, change channel). Uses Google's standard Cast receiver
 - Works with a mouse, touch, a keyboard (arrows, Enter, Esc) or a **game controller** (D-pad, A, B), so it
   never needs colour buttons
@@ -30,7 +33,7 @@ Cast receiver only plays HLS and MP4.
 1. Install **Node.js LTS** from https://nodejs.org
 2. Install **ffmpeg** (Windows: `winget install ffmpeg`), so live channels can be cast
 3. Double-click `start.bat` (Windows) or run `./start.sh`. It opens http://localhost:8080
-4. Add your portal URL and MAC, then press the Cast icon in the top bar
+4. Add your portal URL and MAC, then press the Cast icon in the menu
 
 Other devices on your Wi-Fi can open the "On your network" address the window prints. Casting needs Chrome or
 Edge, and Chrome only allows it on `https` or `localhost` pages, so cast from the PC itself (or use option 2).
@@ -137,5 +140,6 @@ node server.js                # then add a profile with portal http://localhost:
 |---|---|
 | ![Live TV](docs/02-live.png) Live TV with live preview | ![Guide](docs/03-guide.png) TV guide |
 | ![Movies](docs/04-movies.png) Movies | ![Details](docs/05-details.png) Film details |
+| ![Continue watching](docs/06-continue-next.png) Finished shows wait on their next episode | ![Colours](docs/07-colours.png) Four colour schemes |
 | ![Series](docs/08-series-details.png) Seasons and episodes | ![Casting](docs/17-casting.png) Casting: the player becomes a remote |
 | ![Phone live](docs/12-phone-live.png) On a phone | ![Phone movies](docs/13-phone-movies.png) Movies on a phone |

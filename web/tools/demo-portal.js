@@ -27,7 +27,7 @@ const colors = ['#c0504d', '#b08a2e', '#5a9a3a', '#2e9a6a', '#2e8ab0', '#4a5ab0'
 function poster(i, title) {
   const c = colors[i % colors.length];
   const words = title.toUpperCase().split(' ');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#1a1f33"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><circle cx="150" cy="150" r="70" fill="${colors[(i + 5) % colors.length]}" opacity=".85"/>${words.map((w, k) => `<text x="24" y="${330 + k * 40}" font-family="Arial" font-weight="bold" font-size="34" fill="#fff">${w}</text>`).join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="${c}"/><circle cx="150" cy="150" r="70" fill="${colors[(i + 5) % colors.length]}" opacity=".85"/>${words.map((w, k) => `<text x="24" y="${330 + k * 40}" font-family="Arial" font-weight="bold" font-size="34" fill="#fff">${w}</text>`).join('')}</svg>`;
 }
 
 // Test media
@@ -78,7 +78,7 @@ function load(q) {
     const cat = q.get('category');
     const search = (q.get('search') || '').toLowerCase();
     let items = films.map((n, i) => ({ id: String(500 + i), name: n, cmd: `${base}/vod/film.mp4`, category_id: vodCats[i % 3].id, year: String(2012 + i), rating_imdb: (6 + (i % 4) * 0.8).toFixed(1), genres_str: vodCats[i % 3].title, director: 'A. Director', actors: 'Sam Lee, Ana Ruiz', time: String(90 + i * 3), description: `${n} is a demo film used to try out Lodestar Web. Nothing to see but test patterns, but the poster looks nice.`, screenshot_uri: `/posters/${i}.svg` }));
-    const showItems = shows.map((n, i) => ({ id: String(900 + i), name: n, cmd: '', category_id: '13', year: String(2019 + i), rating_imdb: '8.1', genres_str: 'Drama', description: `${n}: a demo show with two seasons.`, screenshot_uri: `/posters/${i + 20}.svg` }));
+    const showItems = shows.map((n, i) => ({ id: String(900 + i), name: n, cmd: '', is_series: '1', category_id: '13', year: String(2019 + i), rating_imdb: '8.1', genres_str: 'Drama', description: `${n}: a demo show with two seasons.`, screenshot_uri: `/posters/${i + 20}.svg` }));
     if (cat === '13') items = showItems;
     else if (cat && cat !== '*') items = items.filter((x) => x.category_id === cat);
     else items = [...items, ...showItems];

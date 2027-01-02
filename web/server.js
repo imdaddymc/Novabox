@@ -14,7 +14,7 @@ const sync = require('./lib/sync');
 const { Tvs } = require('./lib/tv');
 const { StalkerClient, PortalRefused, normalizeMac, defaultSerial, defaultDeviceId, defaultUserAgent } = require('./lib/stalker');
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD = process.env.LODESTAR_PASSWORD || '';
@@ -584,7 +584,7 @@ async function api(req, res, url) {
     case 'vod/seasons': {
       if (req.method !== 'POST') break;
       const item = await readJson(req);
-      return send(res, 200, { seasons: await c.seasons(item) });
+      return send(res, 200, await c.seasons(item));
     }
     case 'play': {
       if (req.method !== 'POST') break;

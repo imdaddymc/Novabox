@@ -47,6 +47,8 @@ const P = {
   refresh: 'M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
 };
+// The eight-point star in the scheme's colour; the shape is in index.html.
+const star = () => '<svg class="mark" viewBox="-50 -50 100 100" aria-hidden="true"><use href="#star"/></svg>';
 const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
 function toast(msg, ms = 2600) {
@@ -64,6 +66,24 @@ const store = {
 };
 const settings = Object.assign({ castMode: 'server', castBase: '', livePreview: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
+
+// The TV app's colour schemes; the colours are in app.css. The ids are saved and synced: never rename one.
+const SCHEMES = [
+  ['navy', 'Navy and gold', 'Dark blue with gold'], ['charcoal', 'Charcoal and coral', 'Neutral grey, square corners'],
+  ['pine', 'Pine and cream', 'Dark green with cream'], ['daylight', 'Daylight blue', 'Light, for bright rooms'],
+];
+const schemeId = () => (SCHEMES.some(([id]) => id === settings.scheme) ? settings.scheme : 'navy');
+function applyScheme() {
+  document.documentElement.dataset.scheme = schemeId();
+  $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  // The picker in Settings, when it's open.
+  $$('[data-set]').forEach((x) => {
+    const on = x.dataset.set === schemeId();
+    x.classList.toggle('on', on); x.setAttribute('aria-pressed', on);
+    $('b', x).innerHTML = SCHEMES.find(([id]) => id === x.dataset.set)[1] + (on ? icon('check') : '');
+  });
+}
+applyScheme();
 
 let profiles = store.get('profiles', []);
 let activeId = store.get('active', profiles[0] && profiles[0].id);
@@ -136,7 +156,97 @@ const progress = {
     for (const [k, x] of Object.entries(all)) if (k === key || (key.startsWith('e:') && x.item && e.item && x.item.id === e.item.id && x.pos >= 30)) all[k] = { ...x, pos: 0, at: Date.now() };
     store.set(pkey('progress'), all);
   },
-  watched(e) { return !!e && (e.watched || (e.dur > 0 && e.pos / e.dur > 0.92)); },
+  watched(e) { return !!e && !!(e.watched || (e.dur > 0 && e.pos / e.dur > 0.92)); },
+  /** Worth offering in Continue watching: started, not finished. */
+  started(e) { return !!e && !this.watched(e) && (e.pos || 0) >= 30; },
+};
+
+// Continue watching, with a finished show kept in it on a card for its next episode (the TV app's NextUp.kt).
+// What follows a finished episode is remembered under that episode's key: { at, next }, next null after the last one.
+/** The episode after seasons[si].episodes[ei], on into the next season; null after the last. */
+function episodeAfter(seasons, si, ei) {
+  if (ei + 1 < seasons[si].episodes.length) return { si, ei: ei + 1 };
+  return seasons[si + 1] && seasons[si + 1].episodes.length ? { si: si + 1, ei: 0 } : null;
+}
+/** "Season 2", 4 -> "S2 · E4". */
+const shortEp = (season, n) => { const m = /^Season (\d+)$/.exec(season); return m ? `S${m[1]} · E${n}` : `${season} · Episode ${n}`; };
+const NextUp = {
+  MAX_ASKS: 15, // shows asked about per visit: the provider turns requests away after too many
+  asks: 0, tries: {}, busy: false, again: false, onChange: null,
+  known() { return store.get(pkey('nextup'), {}); },
+  /** Each show's latest episode when that one is finished, newest first. */
+  finished(all = progress.all()) {
+    const latest = new Map();
+    for (const [key, e] of Object.entries(all)) {
+      // Opened for a few seconds only: says nothing about where the show is at. Position 0: taken off the list.
+      if (!key.startsWith('e:') || !e.item || !e.ep || !(progress.watched(e) || progress.started(e) || !e.pos)) continue;
+      const had = latest.get(e.item.id);
+      if (!had || e.at > had.e.at) latest.set(e.item.id, { key, e });
+    }
+    return [...latest.values()].filter(({ e }) => progress.watched(e) && e.pos > 0).sort((a, b) => b.e.at - a.e.at);
+  },
+  /** What the list holds, newest first and once per film or show. dismiss: the key that takes the card off. */
+  cards(kind) {
+    const all = progress.all(), known = this.known(), out = [], doneShows = new Set();
+    if (kind === 'series') for (const { key, e } of this.finished(all)) {
+      if (!(key in known)) continue;
+      doneShows.add(e.item.id);
+      const n = known[key].next;
+      if (!n) continue;
+      const k = `e:${e.item.id}:${n.season.id}:${n.ep.n}`, was = all[k];
+      // Started before: goes on from there.
+      out.push({ key: k, dismiss: key, at: e.at, ...(progress.started(was) ? { e: was } : { e: { item: e.item, season: n.season, ep: n.ep, pos: 0, dur: 0 }, next: true }) });
+    }
+    for (const [key, e] of Object.entries(all)) {
+      if (!e.item || !progress.started(e) || !key.startsWith(kind === 'movie' ? 'm:' : 'e:') || doneShows.has(e.item.id)) continue;
+      out.push({ key, dismiss: key, at: e.at, e });
+    }
+    const seen = new Set();
+    return out.sort((a, b) => b.at - a.at).filter(({ e }) => !seen.has(e.item.id) && seen.add(e.item.id)).slice(0, 40);
+  },
+  /** Works out what follows a show's finished episode. [whole]: no season or episode is missing from the list. */
+  learn(item, seasons, whole) {
+    const fin = this.finished(), f = fin.find((x) => x.e.item.id === item.id);
+    if (!f || !seasons) return false;
+    const si = seasons.findIndex((s) => f.key === `e:${item.id}:${s.id}:${f.e.ep.n}`);
+    const ei = si < 0 ? -1 : seasons[si].episodes.findIndex((ep) => ep.n === f.e.ep.n);
+    if (ei < 0) return false;
+    const n = episodeAfter(seasons, si, ei);
+    // With parts missing, only the next episode of the same season is sure.
+    if (!whole && !(n && n.si === si)) return false;
+    const next = n && { season: { id: seasons[n.si].id, name: seasons[n.si].name }, ep: { n: seasons[n.si].episodes[n.ei].n } };
+    const known = this.known(), keep = new Set(fin.map((x) => x.key));
+    const same = f.key in known && JSON.stringify(known[f.key].next) === JSON.stringify(next);
+    known[f.key] = { at: Date.now(), next };
+    for (const k of Object.keys(known)) if (!keep.has(k)) delete known[k];
+    store.set(pkey('nextup'), known);
+    if (!same && this.onChange) this.onChange();
+    return true;
+  },
+  /** Asks the portal about finished shows not known yet, one at a time. A show that was over is asked about again after half a day. */
+  async follow() {
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    let failed = false;
+    try {
+      do {
+        this.again = false;
+        const pid = activeId;
+        for (const { key, e } of this.finished()) {
+          const had = this.known()[key], t = `${pid} ${key}`;
+          if (had && (had.next || Date.now() - had.at < 12 * 3600e3)) continue;
+          if (this.asks >= this.MAX_ASKS || (this.tries[t] || 0) >= 3) continue;
+          this.asks++;
+          this.tries[t] = (this.tries[t] || 0) + 1;
+          const r = await api('vod/seasons', { method: 'POST', body: e.item }).catch(() => null);
+          if (pid !== activeId) { this.again = true; break; }
+          if (!r || !this.learn(e.item, r.seasons, r.whole)) failed = true;
+          await sleep(300);
+        }
+      } while (this.again);
+    } finally { this.busy = false; }
+    if (failed) { clearTimeout(this.timer); this.timer = setTimeout(() => this.follow(), 20e3); }
+  },
 };
 // Films and series to watch later, newest first. Separate from favourites, like on the TV.
 const watchlist = {
@@ -155,7 +265,7 @@ const watchlist = {
 // kept under a short code on this server (see lib/sync.js). Each device sends what it has and gets
 // back the merged copy; what changed since the last sync is spotted by comparing with a snapshot.
 const PROFILE_FIELDS = ['name', 'portalUrl', 'mac', 'stbModel', 'serial', 'deviceId', 'deviceId2', 'signature', 'login', 'password', 'timezone', 'language', 'userAgent', 'firmware', 'imageVersion', 'hwVersion', 'resolution'];
-const WEB_SETTINGS = ['castMode', 'castBase', 'livePreview'];
+const WEB_SETTINGS = ['castMode', 'castBase', 'livePreview', 'scheme'];
 function profileKey(p) {
   let host;
   try { host = new URL(/^https?:\/\//i.test(p.portalUrl) ? p.portalUrl.trim() : 'http://' + String(p.portalUrl).trim()).host.toLowerCase(); }
@@ -213,7 +323,8 @@ const Sync = {
     for (const [k, was] of Object.entries(snap.profiles)) if (!seen.has(k) && !was.del) doc.profiles[k] = { at: now, del: true };
     const values = Object.fromEntries(WEB_SETTINGS.map((x) => [x, settings[x]]));
     const sh = hashOf(JSON.stringify(values));
-    doc.settings.web = { at: snap.settings ? (snap.settings.h === sh ? snap.settings.at : now) : 0, values };
+    // First sync: what the code has wins over this browser's defaults, but colours picked here are passed on if it has nothing.
+    doc.settings.web = { at: snap.settings ? (snap.settings.h === sh ? snap.settings.at : now) : settings.scheme ? 1 : 0, values };
     return doc;
   },
 
@@ -255,7 +366,8 @@ const Sync = {
           for (const [key, e] of Object.entries(remote)) {
             if (mine[key] && (mine[key].at || 0) > (e.at || 0)) continue;
             if (!e.item) continue;
-            const [, , sid, n] = key.split(':');
+            // "e:<show>:<season>:<episode>", where the ids may hold a ':' themselves.
+            const rest = key.slice(`e:${e.item.id}:`.length), cut = rest.lastIndexOf(':'), sid = rest.slice(0, cut), n = rest.slice(cut + 1);
             mine[key] = {
               item: kindLower(e.item), pos: e.pos || 0, dur: e.dur || 0, at: e.at || 0, watched: !!e.watched,
               ...(e.cmd ? { cmd: e.cmd } : {}), ...(e.episode != null ? { episode: e.episode } : {}),
@@ -266,7 +378,7 @@ const Sync = {
         }
       }
       const ws = (doc.settings || {}).web;
-      if (ws && ws.values && ws.at) { for (const x of WEB_SETTINGS) if (x in ws.values) settings[x] = ws.values[x]; saveSettings(); }
+      if (ws && ws.values && ws.at) { for (const x of WEB_SETTINGS) if (x in ws.values) settings[x] = ws.values[x]; saveSettings(); applyScheme(); }
       const values = Object.fromEntries(WEB_SETTINGS.map((x) => [x, settings[x]]));
       snap.settings = { at: ws ? ws.at : 0, h: hashOf(JSON.stringify(values)) };
       this.state.snap = snap;
@@ -295,7 +407,7 @@ const Sync = {
         this.save();
         this.lastRun = Date.now();
         if (JSON.stringify([profiles.length, activeId]) !== before) this.onProfiles();
-        else if (changed) this.redraw();
+        else if (changed) { this.redraw(); NextUp.follow(); }
         drawSyncBox();
       } catch (e) {
         this.state.error = e.message === 'Failed to fetch' ? 'The server can\'t be reached.' : e.message;
@@ -666,6 +778,15 @@ async function viewGuide(token) {
   const hours = 12;
   const width = hours * 60 * PX_MIN;
   const x = (ms) => (ms - t0) / 60e3 * PX_MIN;
+  // The line and the time on it follow the clock; the half-hour the time sits on makes room for it.
+  function placeNow() {
+    const line = $('.gnow'), pill = $('.nowpill'), now = Date.now();
+    if (!line) return;
+    line.style.left = `calc(var(--gch) + ${x(now)}px)`;
+    pill.style.left = `${x(now)}px`; pill.textContent = fmtTime(now);
+    $$('.gtimes [data-t]').forEach((e) => { const min = (now - e.dataset.t) / 60e3; e.style.visibility = min > -9 && min < 20 ? 'hidden' : ''; });
+  }
+  const timer = setInterval(() => (token === routeToken ? placeNow() : clearInterval(timer)), 20e3);
   function scrollNow() { const w = $('#gwrap'); if (w) w.scrollLeft = Math.max(0, x(Date.now()) - 60 * PX_MIN); }
   async function draw() {
     const list = channelsOf(group).slice(0, shown);
@@ -674,22 +795,23 @@ async function viewGuide(token) {
     await epgFor(list.map((c) => c.id), 20);
     if (!document.contains(wrap)) return;
     const ticks = [];
-    for (let t = t0; t < t0 + hours * 3600e3; t += 1800e3) ticks.push(`<span style="left:${x(t)}px">${fmtTime(t)}</span>`);
+    for (let t = t0; t < t0 + hours * 3600e3; t += 1800e3) ticks.push(`<span data-t="${t}" style="left:${x(t)}px">${fmtTime(t)}</span>`);
     const now = Date.now();
-    wrap.innerHTML = `<div class="ggrid" style="width:${width + 220}px">
-      <div class="gtimes"><div class="corner"></div><div class="tl" style="width:${width}px">${ticks.join('')}</div></div>
+    wrap.innerHTML = `<div class="ggrid" style="width:calc(var(--gch) + ${width}px)">
+      <div class="gtimes"><div class="corner"></div><div class="tl" style="width:${width}px">${ticks.join('')}<span class="nowpill" style="left:${x(now)}px">${fmtTime(now)}</span></div></div>
       ${list.map((c) => {
         const e = S.epg.get(c.id);
         const cells = (e ? e.list : []).filter((p) => p.end > t0 && p.start < t0 + hours * 3600e3).map((p) => {
           const l = Math.max(0, x(p.start)), r = Math.min(width, x(p.end));
           const live = p.start <= now && p.end > now;
-          return `<button class="gcell${live ? ' onair' : ''}" style="left:${l + 2}px;width:${Math.max(8, r - l - 4)}px" data-ch="${esc(c.id)}" title="${esc(p.title)}"><div class="t">${esc(p.title)}</div><div class="s">${live ? 'Now · ' : ''}${fmtTime(p.start)} – ${fmtTime(p.end)}</div></button>`;
+          return `<button class="gcell${live ? ' onair' : ''}" style="left:${l + 2}px;width:${Math.max(8, r - l - 4)}px" data-ch="${esc(c.id)}" title="${esc(p.title)}"><div class="t">${esc(p.title)}</div><div class="s">${live ? `${Math.max(1, Math.round((p.end - now) / 60e3))} min left` : `${fmtTime(p.start)} – ${fmtTime(p.end)}`}</div></button>`;
         }).join('');
         return `<div class="grow"><button class="gch" data-ch="${esc(c.id)}">${logoHtml(c)}<span class="gname">${esc(c.name)}</span></button><div class="gline" style="width:${width}px">${cells || `<button class="gcell" style="left:2px;width:${width - 4}px" data-ch="${esc(c.id)}"><div class="t muted">No guide</div></button>`}</div></div>`;
       }).join('')}
-      <div class="gnow" style="left:${220 + x(now)}px"></div>
+      <div class="gnow" style="left:calc(var(--gch) + ${x(now)}px)"></div>
     </div>
     ${channelsOf(group).length > shown ? '<div style="padding:16px"><button class="btn" data-more>Show more channels</button></div>' : ''}`;
+    placeNow();
     $$('[data-ch]', wrap).forEach((b) => b.onclick = () => {
       const all = channelsOf(group);
       Player.openLive(all.find((c) => c.id === b.dataset.ch), all);
@@ -711,22 +833,13 @@ function cardHtml(item, i, { bar, sub } = {}) {
   return `<button class="card" data-i="${i}">${posterHtml(item, (fav ? `<span class="fav">${icon('heart')}</span>` : '') + (bar ? `<span class="bar"><i style="width:${bar}%"></i></span>` : ''))}
     <div class="cbody"><div class="t">${esc(item.name)}</div><div class="muted">${esc(meta) || '&nbsp;'}</div></div></button>`;
 }
-function continueItems(kind) {
-  const all = progress.all();
-  const out = [];
-  const seen = new Set();
-  for (const [key, e] of Object.entries(all).sort((a, b) => b[1].at - a[1].at)) {
-    if (!e.item || progress.watched(e) && !e.next || (e.pos || 0) < 30) continue;
-    if (kind === 'movie' && key.startsWith('m:')) out.push({ key, e });
-    if (kind === 'series' && key.startsWith('e:') && !seen.has(e.item.id)) { seen.add(e.item.id); out.push({ key, e }); }
-  }
-  return out.slice(0, 40);
-}
+const continueItems = (kind) => NextUp.cards(kind);
+const infoLine = (it) => [it.year, it.genres, it.duration, it.rating ? `★ ${it.rating}` : ''].filter(Boolean).join(' · ');
 
 async function viewVod(kind, token) {
   const V = S.vod[kind];
   view().innerHTML = `<div class="vod"><div class="col cats"><div class="label">Categories</div><div class="scroll" id="cats"><div class="spinner"></div></div></div>
-    <div><div class="label" id="vod-label"></div><div class="grid" id="grid"></div><div class="sentinel" id="sentinel"></div></div></div>`;
+    <div><div class="vhead"><div class="label" id="vod-label"></div><div class="pinfo" id="pinfo"></div></div><div class="grid" id="grid"></div><div class="sentinel" id="sentinel"></div></div></div>`;
   if (!V.cats) V.cats = await api(`vod/categories?kind=${kind}`).then((r) => r.categories);
   if (token !== routeToken) return;
   const cats = [{ id: '__continue', title: 'Continue watching' }, { id: '__watch', title: 'Watchlist' }, { id: '', title: 'All' }, ...V.cats];
@@ -735,31 +848,41 @@ async function viewVod(kind, token) {
   const onlyVodShows = kind === 'series' && V.cats.length && V.cats.every((c) => c.id.startsWith('vod:'));
   if (onlyVodShows) cats.splice(1, 1);
   if (V.cat == null) V.cat = continueItems(kind).length ? '__continue' : onlyVodShows ? V.cats[0].id : '';
+  let shown = []; // what each card is, for the lines above the posters
+  const info = (i) => {
+    const c = shown[i], box = $('#pinfo');
+    if (box) box.innerHTML = c ? `<h2>${esc(c.it.name)}</h2><div class="muted">${esc([c.sub, infoLine(c.it)].filter(Boolean).join(' · '))}</div><p>${esc(c.it.description || '')}</p>` : '';
+  };
+  const onCard = (ev) => { const b = ev.target.closest('.card') || (ev.target.closest('.cwrap') && $('.card', ev.target.closest('.cwrap'))); if (b) info(Number(b.dataset.i)); };
+  $('#grid').addEventListener('mouseover', onCard);
+  $('#grid').addEventListener('focusin', onCard);
   const drawCats = () => {
     $('#cats').innerHTML = cats.filter((c) => (c.id !== '__continue' || continueItems(kind).length) && (c.id !== '__watch' || watchItems().length || V.cat === '__watch')).map((c) =>
       `<button class="group${V.cat === c.id ? ' on' : ''}" data-c="${esc(c.id)}">${esc(c.title)}</button>`).join('');
     $$('#cats .group').forEach((b) => b.onclick = () => {
-      if (V.cat === b.dataset.c) return;
-      V.cat = b.dataset.c; V.items = []; V.page = 0; V.done = false; V.total = 0; V.loading = null;
-      drawCats(); drawGrid(true);
+      if (V.cat !== b.dataset.c) pickCat(b.dataset.c);
     });
   };
+  function pickCat(c) {
+    Object.assign(V, { cat: c, items: [], page: 0, done: false, total: 0, loading: null, gen: (V.gen || 0) + 1 });
+    drawCats(); drawGrid(true);
+  }
   // The list lives in S.vod so it survives leaving the page; a fetch in flight is shared too.
   const isMine = () => token === routeToken;
   async function more() {
     if (V.loading) return V.loading;
     if (V.done || V.cat === '__continue' || V.cat === '__watch') return;
-    const myCat = V.cat;
+    const myCat = V.cat, gen = V.gen; // gen: an answer for a category left meanwhile is dropped, also after coming back to it
     const job = (async () => {
       try {
         const r = await api(`vod/list?kind=${kind}&cat=${encodeURIComponent(myCat)}&page=${V.page + 1}`);
-        if (myCat !== V.cat) return;
+        if (gen !== V.gen) return;
         V.page++;
         V.items.push(...r.items);
         V.total = r.total;
         if (!r.fetched || V.page * (r.pageSize || 14) >= r.total) V.done = true;
         if (isMine()) appendCards(r.items, V.items.length - r.items.length);
-      } catch (e) { if (isMine()) $('#grid').insertAdjacentHTML('afterend', `<p class="err">${esc(e.message)}</p>`); V.done = true; }
+      } catch (e) { if (gen !== V.gen) return; if (isMine()) $('#grid').insertAdjacentHTML('afterend', `<p class="err">${esc(e.message)}</p>`); V.done = true; }
     })().finally(() => { if (V.loading === job) V.loading = null; });
     V.loading = job;
     await job;
@@ -778,28 +901,38 @@ async function viewVod(kind, token) {
     const g = $('#grid');
     if (!g) return;
     g.insertAdjacentHTML('beforeend', items.map((it, k) => cardHtml(it, offset + k)).join(''));
+    items.forEach((it, k) => { shown[offset + k] = { it }; });
+    if (!offset) info(0);
     $$('.card:not([data-bound])', g).forEach((b) => { b.dataset.bound = 1; b.onclick = () => openDetails(V.items[Number(b.dataset.i)]); });
   }
   function drawGrid(reset) {
     const g = $('#grid');
     g.innerHTML = '';
+    $$('#grid ~ .err').forEach((x) => x.remove());
+    shown = []; info(0);
     updateLabel();
     if (V.cat === '__continue') {
       const list = continueItems(kind);
-      g.innerHTML = list.map(({ e }, i) => cardHtml(e.item, i, {
-        bar: e.dur ? Math.round(e.pos / e.dur * 100) : 0,
-        sub: e.season ? `${e.season.name} · Episode ${e.ep.n}${e.next ? ' · next' : ''}` : `${fmtDur(e.dur - e.pos)} left`,
-      })).join('') || '<div class="empty">Nothing here yet.</div>';
+      const sub = ({ e, next }) => (next ? `Next: ${shortEp(e.season.name, e.ep.n)}` : `${e.season ? `${shortEp(e.season.name, e.ep.n)} · ` : ''}${e.dur ? `${Math.max(1, Math.round((e.dur - e.pos) / 60))} min left` : 'Started'}`);
+      shown = list.map((c) => ({ it: c.e.item, sub: sub(c) }));
+      g.innerHTML = list.map((c, i) => `<div class="cwrap">${cardHtml(c.e.item, i, { bar: c.e.dur ? Math.round(c.e.pos / c.e.dur * 100) : 0, sub: shown[i].sub })}<button class="cx" data-x="${i}" title="Remove from Continue watching" aria-label="Remove ${esc(c.e.item.name)} from Continue watching">${icon('close')}</button></div>`).join('') || '<div class="empty">Nothing here yet.</div>';
+      info(0);
+      const off = (i) => {
+        progress.dismiss(list[i].dismiss); toast('Removed from Continue watching');
+        if (list.length < 2) return pickCat(onlyVodShows ? V.cats[0].id : '');
+        drawCats(); drawGrid();
+      };
       $$('.card', g).forEach((b) => {
-        const { key, e } = list[Number(b.dataset.i)];
-        b.onclick = () => openDetails(e.item);
-        b.oncontextmenu = (ev) => { ev.preventDefault(); progress.dismiss(key); toast('Removed from Continue watching'); drawGrid(); };
+        const i = Number(b.dataset.i);
+        b.onclick = () => openDetails(list[i].e.item);
+        b.oncontextmenu = (ev) => { ev.preventDefault(); off(i); };
       });
-      g.insertAdjacentHTML('afterend', '');
+      $$('.cx', g).forEach((b) => b.onclick = () => off(Number(b.dataset.x)));
       return;
     }
     if (V.cat === '__watch') {
       const list = watchItems();
+      shown = list.map((it) => ({ it })); info(0);
       g.innerHTML = list.map((it, i) => cardHtml(it, i)).join('') || '<div class="empty">Your watchlist is empty. Open any title and press Watchlist.</div>';
       $$('.card', g).forEach((b) => {
         const it = list[Number(b.dataset.i)];
@@ -814,6 +947,15 @@ async function viewVod(kind, token) {
   }
   drawCats();
   drawGrid(!V.items.length);
+  // A next episode was found: show its card, keeping the highlight where it is.
+  NextUp.onChange = () => {
+    if (!isMine() || kind !== 'series') return;
+    const on = document.activeElement, i = on && on.closest('#grid') ? on.dataset.i : null, cat = on && on.closest('#cats') ? on.dataset.c : null;
+    drawCats();
+    if (V.cat === '__continue') drawGrid();
+    const el = i != null ? $(`#grid .card[data-i="${i}"]`) : cat != null ? $(`#cats [data-c="${CSS.escape(cat)}"]`) : null;
+    if (el) el.focus({ preventScroll: true });
+  };
   const io = new IntersectionObserver((en) => { if (en.some((x) => x.isIntersecting)) more(); }, { rootMargin: '600px' });
   io.observe($('#sentinel'));
 }
@@ -833,9 +975,9 @@ async function viewDetails(token) {
     const pr = it.kind === 'movie' ? progress.get(key) : null;
     const resume = pr && !progress.watched(pr) && pr.pos > 30;
     const next = it.kind === 'series' ? nextEpisode() : null;
+    const onList = continueItems(it.kind).find((c) => c.e.item.id === it.id);
     view().innerHTML = `
       <div class="details">
-        ${it.poster ? `<div class="backdrop" style="background-image:url('${esc(it.poster)}')"></div>` : ''}
         <button class="btn small back-link" data-back>${icon('arrowBack')}Back</button>
         <div class="dgrid">
           <div class="dposter">${posterHtml(it)}</div>
@@ -848,16 +990,18 @@ async function viewDetails(token) {
                 : next ? `<button class="btn primary" data-a="next">${icon('play')}${esc(next.label)}</button>` : ''}
               <button class="btn" data-a="fav">${icon(fav ? 'heart' : 'heartOutline').replace('class="i"', `class="i${fav ? ' fav-on' : ''}"`)}Favourite</button>
               <button class="btn" data-a="wl">${icon(watchlist.has(it) ? 'check' : 'add')}${watchlist.has(it) ? 'On watchlist' : 'Watchlist'}</button>
+              ${onList ? `<button class="btn" data-a="off">${icon('close')}Remove from Continue watching</button>` : ''}
             </div>
             <p class="desc">${esc(it.description || '')}</p>
             <div class="credits">${it.director ? `<div><b>Director</b> ${esc(it.director)}</div>` : ''}${it.actors ? `<div><b>Cast</b> ${esc(it.actors)}</div>` : ''}</div>
-            ${it.kind === 'series' ? '<div id="seasons"><div class="spinner"></div></div>' : ''}
           </div>
         </div>
+        ${it.kind === 'series' ? '<div id="seasons"><div class="spinner"></div></div>' : ''}
       </div>`;
     $('[data-back]').onclick = () => history.back();
     $('[data-a=fav]').onclick = () => { favs.toggle('vod', it); draw(); $('[data-a=fav]').focus(); };
     $('[data-a=wl]').onclick = () => { watchlist.toggle(it); draw(); $('[data-a=wl]').focus(); };
+    if (onList) $('[data-a=off]').onclick = () => { progress.dismiss(onList.dismiss); toast('Removed from Continue watching'); draw(); };
     const pb = $('[data-a=play]');
     if (pb) pb.onclick = () => Player.openVod({ item: it, resumeAt: resume ? pr.pos : 0 });
     const sb = $('[data-a=start]');
@@ -874,22 +1018,20 @@ async function viewDetails(token) {
       const e = all[`e:${it.id}:${s.id}:${ep.n}`];
       if (e && (!last || e.at > last.e.at)) last = { e, si, ei };
     }));
-    if (!last) return { si: 0, ei: 0, resume: 0, label: `Play ${D.seasons[0].name}, episode ${D.seasons[0].episodes[0].n}` };
-    const s = D.seasons[last.si];
-    if (!progress.watched(last.e)) return { si: last.si, ei: last.ei, resume: last.e.pos, label: `Continue ${s.name}, episode ${s.episodes[last.ei].n}` };
-    let si = last.si, ei = last.ei + 1;
-    if (ei >= s.episodes.length) { si++; ei = 0; }
-    if (si >= D.seasons.length) return null;
-    return { si, ei, resume: 0, label: `Next: ${D.seasons[si].name}, episode ${D.seasons[si].episodes[ei].n}` };
+    const label = (w, si, ei) => `${w} ${shortEp(D.seasons[si].name, D.seasons[si].episodes[ei].n)}`;
+    if (!last) return { si: 0, ei: 0, resume: 0, label: label('Play', 0, 0) };
+    if (!progress.watched(last.e)) return { si: last.si, ei: last.ei, resume: last.e.pos, label: label(last.e.pos >= 30 ? 'Continue' : 'Play', last.si, last.ei) };
+    const n = episodeAfter(D.seasons, last.si, last.ei);
+    return n && { ...n, resume: 0, label: label('Next:', n.si, n.ei) };
   }
   function drawSeasons() {
     const box = $('#seasons');
     if (!box) return;
     if (!D.seasons) return;
-    if (!D.seasons.length) { box.innerHTML = '<div class="muted">The portal lists no episodes for this show.</div>'; return; }
+    if (!D.seasons.length) { box.innerHTML = `<div class="muted">${D.error ? `The episodes didn't load: ${esc(D.error)}` : 'The portal lists no episodes for this show.'}</div>`; return; }
     const s = D.seasons[D.season] || D.seasons[0];
     const all = progress.all();
-    box.innerHTML = `<div class="seasons">${D.seasons.map((x, i) => `<button class="chipbtn${i === D.season ? ' on' : ''}" data-s="${i}">${esc(x.name)}</button>`).join('')}</div>
+    box.innerHTML = `<div class="seasons">${D.seasons.map((x, i) => `<button class="chipbtn${i === D.season ? ' on' : ''}" data-s="${i}">${esc(x.name)}</button>`).join('')}<span class="count">${s.episodes.filter((ep) => progress.watched(all[`e:${it.id}:${s.id}:${ep.n}`])).length} of ${s.episodes.length} watched</span></div>
       <div class="eps">${s.episodes.map((ep, ei) => {
         const e = all[`e:${it.id}:${s.id}:${ep.n}`];
         const done = progress.watched(e);
@@ -906,8 +1048,8 @@ async function viewDetails(token) {
   }
   draw();
   if (it.kind === 'series' && !D.seasons) {
-    try { D.seasons = (await api('vod/seasons', { method: 'POST', body: it })).seasons; }
-    catch (e) { D.seasons = []; toast(e.message); }
+    try { const r = await api('vod/seasons', { method: 'POST', body: it }); D.seasons = r.seasons; NextUp.learn(it, r.seasons, r.whole); }
+    catch (e) { D.seasons = []; D.error = e.message; }
     if (token !== routeToken) return;
     const n = nextEpisode();
     if (n) D.season = n.si;
@@ -977,6 +1119,7 @@ async function viewSettings(token) {
         <a class="btn small" href="#/profile/${x.id}">${icon('edit')}Edit</a></div>`).join('')}
       <div style="margin-top:14px"><a class="btn small" href="#/profile/new">${icon('add')}Add profile</a></div>
     </div>
+    <div class="box"><h2>Colours</h2><div class="swatches">${SCHEMES.map(([id, name, about]) => `<button class="swatch${id === schemeId() ? ' on' : ''}" data-set="${id}" aria-pressed="${id === schemeId()}"><span class="sw" data-scheme="${id}"><i></i><i></i><i></i></span><b>${name}${id === schemeId() ? icon('check') : ''}</b><span class="muted small">${about}</span></button>`).join('')}</div></div>
     <div class="box" id="syncbox"></div>
     <div class="box"><h2>Account</h2><dl class="kv" id="acct"><dt>Loading…</dt><dd></dd></dl></div>
     <div class="box"><h2>Playback and casting</h2>
@@ -999,6 +1142,9 @@ async function viewSettings(token) {
     </div>
   </div>`;
   $$('[data-use]').forEach((b) => b.onclick = () => switchProfile(b.dataset.use));
+  $$('[data-set]').forEach((b) => b.onclick = () => {
+    settings.scheme = b.dataset.set; saveSettings(); applyScheme();
+  });
   drawSyncBox();
   $('#s-preview').onchange = (e) => { settings.livePreview = e.target.value === '1'; saveSettings(); };
   $('#s-castmode').onchange = (e) => { settings.castMode = e.target.value; saveSettings(); };
@@ -1087,7 +1233,7 @@ function viewProfile(id) {
       </div>
     </form>`;
   view().innerHTML = first ? `<div class="welcome"><div class="welcome-card">
-      <div class="welcome-logo"><img src="icon.svg" alt=""><span class="wordmark">Lode<b>star</b></span></div>
+      <div class="welcome-logo">${star()}<span class="wordmark">Lode<b>star</b></span></div>
       <p>Enter your provider's portal address and the MAC address they registered. You can add more profiles later in Settings.</p>${form}
       <form class="form sync-join" id="welcomejoin" style="margin-top:22px"><div class="field"><label for="wj">Or bring everything over from Lodestar on your TV or another browser with its sync code</label>
         <div class="two"><input type="text" id="wj" placeholder="K7QM-2XRA" autocomplete="off" spellcheck="false" maxlength="12"><button class="btn">Restore</button></div></div><p class="err" id="wjerr" hidden></p></form></div></div>`
@@ -1157,16 +1303,17 @@ async function connect() {
   const p = active();
   if (!p) { location.hash = '#/profile/new'; return route(); }
   $('#topbar').hidden = true;
-  view().innerHTML = `<div class="connecting"><div><div class="dial"><img src="icon.svg" alt=""></div><h2 style="margin:0 0 6px">Connecting to ${esc(p.name || 'your portal')}</h2><div class="muted">${esc(p.portalUrl)}</div></div></div>`;
+  view().innerHTML = `<div class="connecting"><div><div class="dial">${star()}</div><h2 style="margin:0 0 6px">Connecting to ${esc(p.name || 'your portal')}</h2><div class="muted">${esc(p.portalUrl)}</div></div></div>`;
   try {
     const r = await api('connect', { method: 'POST' });
     S.account = r.account;
     $('#topbar').hidden = false;
     loadLive().catch(() => {});
+    NextUp.follow();
     return true;
   } catch (e) {
     view().innerHTML = `<div class="connecting"><div style="max-width:620px">
-      <div class="dial" style="opacity:.5"><img src="icon.svg" alt=""></div>
+      <div class="dial" style="opacity:.5">${star()}</div>
       <h2 style="margin:0 0 10px">Couldn't connect</h2><p class="err" style="text-align:left">${esc(e.message)}</p>
       <div class="actions" style="justify-content:center;margin-top:20px">
         <button class="btn primary" data-retry>${icon('refresh')}Try again</button>
@@ -1182,7 +1329,7 @@ function showPassword() {
   $('#topbar').hidden = true;
   Player.close();
   view().innerHTML = `<div class="welcome"><div class="welcome-card">
-    <div class="welcome-logo"><img src="icon.svg" alt=""><span class="wordmark">Lode<b>star</b></span></div>
+    <div class="welcome-logo">${star()}<span class="wordmark">Lode<b>star</b></span></div>
     <p>This Lodestar server is protected. Enter its password.</p>
     <form class="form" id="pwform" method="post" action="#"><input type="text" name="username" value="Lodestar" autocomplete="username" hidden><input type="password" id="pw" name="password" placeholder="Password" autocomplete="current-password"><p class="err" id="pwerr" hidden></p><button class="btn primary">Unlock</button></form></div></div>`;
   setTimeout(() => $('#pw').focus(), 50);
@@ -1382,6 +1529,7 @@ const Player = {
     document.body.style.overflow = '';
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     if (!fromPop && history.state && history.state.player) history.back();
+    NextUp.follow();
     // Refresh the page underneath (progress, recents).
     if (/#\/(details|live|movies|series)/.test(location.hash)) route();
   },
@@ -1497,6 +1645,7 @@ const Player = {
     const entry = { item: c.item, pos: t, dur: d, watched: t / d > 0.92, cmd: c.ep ? c.ep.cmd : c.item.cmd };
     if (c.season) { entry.season = { id: c.season.id, name: c.season.name }; entry.ep = { n: c.ep.n }; if (c.ep.series) entry.episode = c.ep.series; }
     progress.set(c.key, entry);
+    if (entry.watched && c.seasons) NextUp.learn(c.item, c.seasons, false);
     if (entry.watched && !c.season && watchlist.has(c.item)) { watchlist.toggle(c.item); }
   },
 
@@ -1511,9 +1660,7 @@ const Player = {
   },
   nextIndex() {
     const c = this.ctx;
-    let si = c.si, ei = c.ei + 1;
-    if (ei >= c.seasons[si].episodes.length) { si++; ei = 0; }
-    return si < c.seasons.length ? { si, ei } : null;
+    return episodeAfter(c.seasons, c.si, c.ei);
   },
   showUpNext(nx) {
     const c = this.ctx;
@@ -1707,7 +1854,8 @@ const Cast = {
     const b = $('#chpanel [data-a=cast]');
     if (b) b.hidden = !can;
   },
-  get resumed() { return cast.framework.CastContext.getInstance().getSessionState() === cast.framework.SessionState.SESSION_RESUMED; },
+  // Only Google's own Cast rejoins by itself; without it (iPhone) there is no such session to ask.
+  get resumed() { return !Tv.on && this.ready && cast.framework.CastContext.getInstance().getSessionState() === cast.framework.SessionState.SESSION_RESUMED; },
   get connected() { return !!Tv.on || this.ready && !!cast.framework.CastContext.getInstance().getCurrentSession(); },
   deviceName() { if (Tv.on) return Tv.on.name; try { return cast.framework.CastContext.getInstance().getCurrentSession().getCastDevice().friendlyName; } catch { return 'your TV'; } },
   /** Ways to send this stream, best first. The next one is tried when the Chromecast turns one down. */

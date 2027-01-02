@@ -147,6 +147,37 @@ class UpNextTest {
         }
     }
 
+    /** Credits recognised on screen bring the prompt up; a scene after them takes it away again. */
+    @Test fun creditsOnScreenBringThePromptUp() {
+        fun picture(draw: android.graphics.Canvas.(android.graphics.Paint) -> Unit) = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            .also { android.graphics.Canvas(it).draw(android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = -1; textSize = 9f }) }
+        val credits = picture { p -> drawColor(android.graphics.Color.BLACK); for (i in 0 until 7) drawText("Camera Operator  Jonathan Whitfield", 80f, 30f + i * 18, p) }
+        val scene = picture { drawColor(android.graphics.Color.rgb(120, 140, 160)) }
+        var now = scene
+        PlaybackHolder.request = episode("long", 1)
+        ActivityScenario.launch(PlayerActivity::class.java).use { sc ->
+            sc.onActivity { it.pictureForTests = { now } }
+            // Without its sound the player keeps time by the clock.
+            sc.onActivity { a -> (PlayerActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(a) as androidx.media3.exoplayer.ExoPlayer).let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build() } }
+            sc.holdAt(1_010_000)
+            sc.onActivity { a -> (PlayerActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(a) as androidx.media3.exoplayer.ExoPlayer).play() }
+            until(3000) { false }
+            assertFalse("not over the story", shown("UP NEXT"))
+            now = credits
+            assertTrue("the prompt", until(15_000) { shown("UP NEXT") })
+            assertEquals("still the same episode", 1, links().size)
+            now = scene
+            assertTrue("the story is back", until(5000) { !shown("UP NEXT") })
+            assertEquals("still the same episode", 1, links().size)
+            now = credits
+            assertTrue("and again", until(15_000) { shown("UP NEXT") })
+            assertTrue("on Play now", until(3000) { focused("Play now") })
+            press(Key.DirectionCenter)
+            assertTrue("plays the next one", until(8000) { links().last().endsWith("long2.wav") })
+            assertTrue("counts as watched", AppGraph.watch.get("d:show.s01e01")!!.watched)
+        }
+    }
+
     /** An episode that follows straight on must see what the one before it taught. */
     @Test fun theNextEpisodeKnowsWhatWasJustLearned() {
         val r = java.util.Random(1)

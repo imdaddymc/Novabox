@@ -118,6 +118,7 @@ import com.novabox.tv.data.PlayRequest
 import com.novabox.tv.data.PlaybackHolder
 import com.novabox.tv.data.SettingsStore
 import com.novabox.tv.data.CreditsGuess
+import com.novabox.tv.data.CreditsLook
 import com.novabox.tv.data.SkipPrints
 import com.novabox.tv.data.SkipStore
 import com.novabox.tv.data.WatchEntry
@@ -518,6 +519,9 @@ class PlayerActivity : ComponentActivity() {
         // lands on the episode just watched (onStop runs only after that page has resumed).
         if (isFinishing) saveProgress()
     }
+    /** Stands in for what is on screen in tests, which have no video. */
+    @androidx.annotation.VisibleForTesting internal var pictureForTests: (() -> android.graphics.Bitmap)? = null
+
     /** Hears episodes' intros and credits (see [SkipTap]). */
     private val skipTap = SkipTap()
     /** Films use a SurfaceView instead of a TextureView so HDR reaches the TV. */
@@ -839,6 +843,42 @@ class PlayerActivity : ComponentActivity() {
         var upNextDeclined by remember { mutableStateOf(false) }
         LaunchedEffect(nearEnd) { if (nearEnd && !hasNext) hasNext = lookUpNext()?.await() != null }
         val offerNext = nearEnd && hasNext && outroAt < 0 && !ended && !upNextDeclined
+        // Or seen: lettering on a dark picture for ten seconds near the end. The prompt goes away again by
+        // itself when the story comes back (a scene between the credits).
+        var creditsSeen by remember { mutableStateOf(false) }
+        val lookForCredits = show != null && req.next != null && outroAt < 0 && !ended && !upNextDeclined && duration > 0 && position >= CreditsLook.lookFrom(duration)
+        LaunchedEffect(lookForCredits) {
+            if (!lookForCredits) return@LaunchedEffect
+            val watch = CreditsLook.Watch()
+            var at = -1L
+            while (true) {
+                delay(CreditsLook.EVERY_MS)
+                if (!player.isPlaying || scrub.from != null || scrub.frozen != null) continue
+                // A jump: what was seen before says nothing about here.
+                val now = player.currentPosition
+                if (at >= 0 && kotlin.math.abs(now - at) > 15_000) { watch.reset(); creditsSeen = false }
+                at = now
+                val t = System.nanoTime()
+                val picture = (pictureForTests?.invoke() ?: ScrubPreview.copyOf(playerView?.videoSurfaceView, CreditsLook.WIDTH)) ?: continue
+                val took = (System.nanoTime() - t) / 1_000_000
+                val kind = withContext(Dispatchers.Default) {
+                    val px = IntArray(picture.width * picture.height)
+                    picture.getPixels(px, 0, picture.width, 0, 0, picture.width, picture.height)
+                    CreditsLook.kindOf(px, picture.width, picture.height)
+                }
+                val seen = watch.add(kind)
+                if (seen && !creditsSeen) com.novabox.tv.data.PlaybackLog.add(com.novabox.tv.data.LogKind.SKIP, "Credits seen on screen ${(duration - now) / 1000} s before the end (a look took $took ms)")
+                creditsSeen = seen
+                // A TV that is slow to copy the picture is asked half as often.
+                if (took > 40) delay(CreditsLook.EVERY_MS)
+            }
+        }
+        LaunchedEffect(creditsSeen) {
+            if (creditsSeen) {
+                val n = lookUpNext()?.await() ?: return@LaunchedEffect
+                if (!ended && upNext == null) { fromCredits = true; upNext = n }
+            } else if (fromCredits && outroAt < 0 && !ended) { upNext = null; fromCredits = false }
+        }
         // The Up next prompt has the remote while it's up: nothing else may be open, or take the focus back later.
         LaunchedEffect(upNext) { if (upNext != null) { controls = false; panel = null } }
 
@@ -1149,7 +1189,8 @@ class PlayerActivity : ComponentActivity() {
                 enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) { OkPill("Next episode") }
             TrackPanelHost(panel, Modifier.align(Alignment.CenterEnd)) { panel = null; poke() }
             upNext?.let { n ->
-                UpNext(n, Modifier.align(Alignment.BottomEnd), onPlay = { onNext(n) },
+                UpNext(n, Modifier.align(Alignment.BottomEnd), seconds = if (fromCredits && outroAt < 0) 15 else 10,
+                    onPlay = { if (fromCredits) saveProgress(ended = true); onNext(n) },
                     onCancel = { if (fromCredits && !ended) { upNext = null; fromCredits = false; upNextDeclined = true } else finish() })
             }
             Reminders { runCatching { rootFocus.requestFocus() } }
@@ -1191,10 +1232,10 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** "Up next" with a 10-second countdown; OK plays now, Back or Cancel leaves the player. */
+    /** "Up next" with a countdown; OK plays now, Back or Cancel leaves the player. */
     @Composable
-    private fun UpNext(next: PlayRequest.Vod, modifier: Modifier, onPlay: () -> Unit, onCancel: () -> Unit) {
-        var left by remember { mutableIntStateOf(10) }
+    private fun UpNext(next: PlayRequest.Vod, modifier: Modifier, seconds: Int = 10, onPlay: () -> Unit, onCancel: () -> Unit) {
+        var left by remember { mutableIntStateOf(seconds) }
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             delay(60); runCatching { first.requestFocus() }

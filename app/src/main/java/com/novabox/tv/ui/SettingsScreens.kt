@@ -375,7 +375,7 @@ private fun PictureSection() {
         icon = if (sharpen > 0) Icons.Filled.Check else Icons.Filled.Close)
     Text("A light sharpen filter for soft 720p and 1080p channels, run on the TV's graphics chip. It can't add detail that isn't in the stream, and 4K is left alone. If the picture stutters, turn it down or off; your TV's own Sharpness setting costs nothing.",
         fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
-    toggle("Skip intro and credits", skip, "After two or three episodes of a show, Lodestar recognises its intro and end credits by their sound. It then offers Skip intro, and the next episode when the credits start. When it can't recognise the credits, Next episode comes up near the end, or where you went on last time. It all stays on this TV.") {
+    toggle("Skip intro and credits", skip, "After two or three episodes of a show, Lodestar recognises its intro and end credits by their sound. It then offers Skip intro, and the next episode when the credits start. It also looks for credits on the screen. When it can't tell, Next episode comes up near the end, or where you went on last time. It all stays on this TV.") {
         skip = !skip; st.skipIntros = skip
     }
     toggle("Live preview", preview, "A small, silent picture of the channel you're on in the Live TV list. Turn it off if your provider allows only one stream at a time and the full player struggles to start.") {

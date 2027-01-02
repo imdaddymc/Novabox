@@ -47,8 +47,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -139,7 +137,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         // ---- The tab menu. Folded, it is a strip of icons, so the page you're on still shows (2.15).
         Column(
             Modifier.width(railWidth).fillMaxHeight()
-                .drawWithContent { clipRect(right = railEdge.value.toPx()) { this@drawWithContent.drawContent() } }
+                .revealTo(railEdge)
                 .wrapContentWidth(Alignment.Start, unbounded = true).width(if (railOpen || folding) RAIL_OPEN else RAIL_ICONS)
                 .background(Palette.panel)
                 .onFocusChanged {

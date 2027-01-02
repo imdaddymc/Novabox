@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +59,9 @@ import androidx.tv.material3.Text
 import com.novabox.tv.data.AppGraph
 import com.novabox.tv.data.PlayRequest
 import kotlinx.coroutines.launch
+
+private val SIDE = 220.dp
+private val SIDE_GAP = 24.dp
 
 /** One entry in the guide's category list. */
 private data class GuideCategory(val id: String?, val title: String)
@@ -164,9 +166,12 @@ fun GuideFullScreen(
         // ---- Side: round buttons, then the categories. Folded away while you're in the guide, which needs the
         // width for its channel names and times (2.15); ◀ and Back open it. Its inside keeps its size, so nothing in it is laid out again.
         val sideOpen = preview || inSide
+        // The guide moves over as the side folds (2.16); like the tab menu, laid out once and only drawn sliding.
+        val guideAt = if (sideOpen) SIDE + SIDE_GAP else 0.dp
+        val edge = sliding(guideAt)
         Column(
-            Modifier.width(if (sideOpen) 220.dp else 0.dp).fillMaxHeight().clipToBounds().onFocusChanged { inSide = it.hasFocus }
-                .wrapContentWidth(Alignment.Start, unbounded = true).width(220.dp).onPreviewKeyEvent { e ->
+            Modifier.width(if (sideOpen) SIDE else 0.dp).fillMaxHeight().revealTo(edge).onFocusChanged { inSide = it.hasFocus }
+                .wrapContentWidth(Alignment.Start, unbounded = true).width(SIDE).onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
                 // Along the round buttons ▶ goes to the next one; past the last it goes to the guide like everywhere else (2.10).
                 if (!inCategories && !onLastButton) return@onPreviewKeyEvent false
@@ -235,15 +240,15 @@ fun GuideFullScreen(
                 }
             }
         }
-        if (sideOpen) Spacer(Modifier.width(24.dp))
+        if (sideOpen) Spacer(Modifier.width(SIDE_GAP))
         // ---- The guide, or what the search found.
         if (vm.guideQuery.isNotBlank()) {
-            GuideSearchResults(vm, vm.guideQuery, Modifier.weight(1f), resultsFr, onLeave = { runCatching { searchFr.requestFocus() } }, onPlay = onPlay, onEdit = { typing = true })
+            GuideSearchResults(vm, vm.guideQuery, Modifier.weight(1f).slideTo(guideAt, edge), resultsFr, onLeave = { runCatching { searchFr.requestFocus() } }, onPlay = onPlay, onEdit = { typing = true })
         } else TvGuide(
             vm, list,
             // In Recent, OK asks: watch it, or take it off the list (no need to hold OK).
             { req -> if (vm.guideGenre == AppViewModel.RECENT && req is PlayRequest.Live) recentAsk = req else onPlay(req) },
-            Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus }
+            Modifier.weight(1f).slideTo(guideAt, edge).onFocusChanged { inGuide = it.hasFocus }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key != Key.Back) returnedToChannel = false; false },
             entry = entry, onLeave = { toCategories() }, jump = jump, watching = watching,
             compact = preview,

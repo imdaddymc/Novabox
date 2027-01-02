@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,9 @@ internal fun Modifier.appear(key: Any?, rise: Dp = 10.dp): Modifier {
 /** Where something that now belongs at [x] is drawn while it gets there. */
 @Composable
 internal fun sliding(x: Dp): State<Dp> = animateDpAsState(x, tween(Motion.SLIDE_MS, easing = FastOutSlowInEasing), label = "slide")
+
+/** A menu at the left, drawn only as far as [edge] while it folds in or out. */
+internal fun Modifier.revealTo(edge: State<Dp>): Modifier = drawWithContent { clipRect(right = edge.value.toPx()) { this@drawWithContent.drawContent() } }
 
 /** For a page whose left edge has jumped to [x]: draws it sliding over from where it was ([at], from [sliding]). */
 internal fun Modifier.slideTo(x: Dp, at: State<Dp>): Modifier = graphicsLayer { translationX = (at.value - x).toPx() }

@@ -450,7 +450,9 @@ class AppViewModel : ViewModel() {
         if (asked != null && !guideStale(epg[c.id], asked, at)) return
         guideAsked[c.id] = at
         viewModelScope.launch {
+            val from = client
             savedGuide?.join()
+            if (client !== from) return@launch
             savedGuideAt.remove(c.id)?.let { t ->
                 if (at - t < GUIDE_KEEP_MS && !guideStale(epg[c.id], t, at)) { guideAsked[c.id] = t; return@launch }
             }

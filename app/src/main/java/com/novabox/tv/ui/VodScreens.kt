@@ -97,7 +97,8 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
     val saved by AppGraph.watchlist.items.collectAsState()
     val favs by AppGraph.favorites.vod.collectAsState()
     val watch by AppGraph.watch.entries.collectAsState()
-    val resume = remember(watch, kind) { continueFor(watch.values, kind) }
+    val following by AppGraph.nextUp.known.collectAsState()
+    val resume = remember(watch, following, kind) { continueFor(watch.values, kind, following) }
     // Saved newest first; A–Z when picked above the watchlist (2.1).
     var watchAz by remember { mutableStateOf(AppGraph.settings.watchlistSortAz) }
     var watchLetter by remember(kind) { mutableStateOf<Char?>(null) }
@@ -235,7 +236,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().contentEntry(entry).backToCategory(cf)) {
-            if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> openContinue(vm, e, onPlay) }) { e -> AppGraph.watch.dismiss(e.key); vm.showToast("Removed from Continue watching") }
+            if (cat == CONTINUE) ContinueGrid(vm, kind, resume, { e -> openContinue(vm, e, onPlay) }) { e -> AppGraph.watch.dismiss(e.dismissKey); vm.showToast("Removed from Continue watching") }
             else if (cat == NEW_EPISODES) NewEpisodesGrid(vm, fresh)
             else if (cat == WATCHLIST) WatchlistGrid(vm, kind, watchlist, favs, watchAz, { watchAz = it; AppGraph.settings.watchlistSortAz = it }, watchLetter, { watchLetter = it })
             else if (cat == AppViewModel.SEARCH) VodGrid(vm, kind, cat, saved, favs, onType = { typing = true }, toResults = toResults, onResults = { toResults = it })
@@ -470,7 +471,7 @@ internal fun gridCanRestore(vm: AppViewModel, kind: VodKind): Boolean = when (vm
     WATCHLIST -> AppGraph.watchlist.items.value.any { it.kind == kind }
     // 2.3.1: a list emptied on the details page (the last title removed or watched) has nothing to
     // land on, so focus goes to the tab bar instead of nowhere.
-    CONTINUE -> continueFor(AppGraph.watch.entries.value.values, kind).isNotEmpty()
+    CONTINUE -> continueFor(AppGraph.watch.entries.value.values, kind, AppGraph.nextUp.known.value).isNotEmpty()
     NEW_EPISODES -> newEpisodeShows(AppGraph.episodes.fresh.value, AppGraph.watch.entries.value).isNotEmpty()
     AppViewModel.SEARCH -> vm.sectionList(kind).items.isNotEmpty()
     else -> true
@@ -579,10 +580,8 @@ internal fun lastEpisodeSpot(entries: Collection<WatchEntry>, item: VodItem, sea
 }
 
 /** Films and series to offer in "Continue watching": one card per series, newest first. */
-internal fun continueFor(entries: Collection<WatchEntry>, kind: VodKind): List<WatchEntry> =
-    entries.filter { it.inProgress && it.item?.kind == kind }
-        .sortedByDescending { it.updatedAt }
-        .distinctBy { it.item?.id }
+internal fun continueFor(entries: Collection<WatchEntry>, kind: VodKind, known: Map<String, com.novabox.tv.data.NextUp.Follow> = emptyMap()): List<WatchEntry> =
+    com.novabox.tv.data.NextUp.cards(entries, known).filter { it.item?.kind == kind }
 
 fun WatchEntry.toRequest(startAtMs: Long? = null): PlayRequest.Vod {
     // A portal episode keeps autoplaying into the next one when resumed.
@@ -677,7 +676,7 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
     LaunchedEffect(entries.size) {
         if (removedAt >= 0 && entries.isNotEmpty()) { kotlinx.coroutines.delay(60); runCatching { refocus.requestFocus() } }
     }
-    if (entries.isEmpty()) { CenterMessage("Nothing to continue. Films and episodes you stop part-way show up here."); return }
+    if (entries.isEmpty()) { CenterMessage("Nothing to continue. Films and episodes you stop part-way show up here, and the next episode of shows you're watching."); return }
     // Like the other grids: coming back in (or back from a details page) lands on the title you were on.
     val place = continuePlaces.getOrPut(kind) { WatchlistPlace() }
     val grid = place.grid
@@ -687,7 +686,7 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
     Column {
     var removing by remember { mutableStateOf(false) }
     entries[at.coerceIn(0, entries.lastIndex)].let { e ->
-        PosterInfo(e.title, listOf(e.subtitle, timeLeft(e)) + e.item?.let { listOf(it.year) }.orEmpty(), e.item?.description.orEmpty())
+        PosterInfo(e.title, (if (e.isNext) listOf("Next: ${e.subtitle}") else listOf(e.subtitle, timeLeft(e))) + e.item?.let { listOf(it.year) }.orEmpty(), e.item?.description.orEmpty())
     }
     Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         RemoveModeButton(removing, { removing = !removing })
@@ -706,11 +705,11 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
             PosterCard(
                 title = e.title,
                 poster = e.poster,
-                subtitle = if (e.episode != null) "${e.subtitle.replace(" · Episode ", " · E")} · ${timeLeft(e)}" else timeLeft(e),
+                subtitle = if (e.isNext) "Next: ${shortEp(e.subtitle)}" else if (e.episode != null) "${e.subtitle.replace(" · Episode ", " · E")} · ${timeLeft(e)}" else timeLeft(e),
                 // Episodes saved by Lodestar Web carry no play command: open the show's page instead.
                 onClick = { if (removing) { removedAt = index; onRemove(e) } else onOpen(e) },
                 removing = removing,
-                progress = e.fraction,
+                progress = if (e.isNext) null else e.fraction,
                 onLongClick = { removedAt = index; onRemove(e) },
                 onFocus = { at = index },
                 modifier = (if (removedAt >= 0 && index == removedAt.coerceAtMost(entries.lastIndex)) Modifier.focusRequester(refocus) else Modifier)
@@ -873,6 +872,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     val favs by AppGraph.favorites.vod.collectAsState()
     val isFav = favs.any { it.id == item.id && it.kind == item.kind }
     val watch by AppGraph.watch.entries.collectAsState()
+    val following by AppGraph.nextUp.known.collectAsState()
     val film = if (item.kind == VodKind.MOVIE) watch[WatchEntry.filmKey(item)] else null
     val next = if (item.kind == VodKind.SERIES) remember(watch, vm.seasons) { nextEpisode(watch.values, item, vm.seasons) ?: firstEpisode(watch.values, item, vm.seasons) } else null
     LaunchedEffect(vm.seasons) { rememberSeasons(item, vm.seasons) }
@@ -1031,9 +1031,9 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             name = if (isFav) "Remove from favourites" else "Add to favourites",
                         )
                         // Off "Continue watching" without holding OK (2.0.2).
-                        val partway = watch.values.firstOrNull { it.inProgress && it.item?.id == item.id }
+                        val partway = remember(watch, following) { continueFor(watch.values, item.kind, following).firstOrNull { it.item?.id == item.id } }
                         if (partway != null) NovaButton("Remove from Continue watching", {
-                            AppGraph.watch.dismiss(partway.key); vm.showToast("Removed from Continue watching")
+                            AppGraph.watch.dismiss(partway.dismissKey); vm.showToast("Removed from Continue watching")
                         }, icon = Icons.Filled.Close)
                     }
                     if (series && (vm.seasonsLoading || vm.seasons.isEmpty()))

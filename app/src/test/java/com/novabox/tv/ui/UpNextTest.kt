@@ -178,6 +178,39 @@ class UpNextTest {
         }
     }
 
+    /** 2.17: leaving while the credits are on screen finishes the episode, also after Cancel; going back into the story first doesn't. */
+    private fun leaveAfterCredits(rewind: Boolean) {
+        fun picture(draw: android.graphics.Canvas.(android.graphics.Paint) -> Unit) = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            .also { android.graphics.Canvas(it).draw(android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = -1; textSize = 9f }) }
+        val credits = picture { p -> drawColor(android.graphics.Color.BLACK); for (i in 0 until 7) drawText("Camera Operator  Jonathan Whitfield", 80f, 30f + i * 18, p) }
+        val scene = picture { drawColor(android.graphics.Color.rgb(120, 140, 160)) }
+        var now = scene
+        PlaybackHolder.request = episode("long", 1)
+        ActivityScenario.launch(PlayerActivity::class.java).use { sc ->
+            sc.onActivity { it.pictureForTests = { now } }
+            fun player(f: (androidx.media3.exoplayer.ExoPlayer) -> Unit) { sc.onActivity { a -> f(PlayerActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(a) as androidx.media3.exoplayer.ExoPlayer) } }
+            player { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build() }
+            sc.holdAt(1_010_000)   // 84 %: not finished by position alone
+            player { it.play() }
+            now = credits
+            assertTrue("the prompt", until(15_000) { shown("UP NEXT") })
+            assertTrue(until(3000) { focused("Play now") })
+            press(Key.DirectionRight)
+            assertTrue("on Cancel", until(3000) { focused("Cancel") })
+            press(Key.DirectionCenter)
+            assertTrue("carries on", until(3000) { !shown("UP NEXT") })
+            player { it.pause(); if (rewind) it.seekTo(600_000) }
+            until(500) { false }
+            assertEquals("still the same episode", 1, links().size)
+            assertTrue("not finished yet", AppGraph.watch.get("d:show.s01e01")?.watched != true)
+            sc.onActivity { it.finish() }
+            until(500) { false }
+        }
+        assertEquals(!rewind, AppGraph.watch.get("d:show.s01e01")!!.watched)
+    }
+    @Test fun leavingDuringTheCreditsFinishesIt() = leaveAfterCredits(rewind = false)
+    @Test fun leavingBackInTheStoryDoesNot() = leaveAfterCredits(rewind = true)
+
     /** An episode that follows straight on must see what the one before it taught. */
     @Test fun theNextEpisodeKnowsWhatWasJustLearned() {
         val r = java.util.Random(1)

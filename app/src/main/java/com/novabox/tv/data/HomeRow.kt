@@ -34,12 +34,10 @@ object HomeRow {
 
     internal fun cardId(profileId: String, key: String) = "$profileId|$key"
 
-    /** What belongs on the row: started, not finished, newest first, one per film or show. */
-    internal fun cards(entries: Collection<WatchEntry>, profileId: String): List<Card> =
+    /** What belongs on the row: the same as Continue watching in Lodestar, newest first, one per film or show. */
+    internal fun cards(entries: Collection<WatchEntry>, profileId: String, known: Map<String, NextUp.Follow> = emptyMap()): List<Card> =
         if (profileId.isBlank()) emptyList()
-        else entries.filter { it.inProgress && it.item != null && !it.direct }
-            .sortedByDescending { it.updatedAt }
-            .distinctBy { it.item!!.kind to it.item.id }
+        else NextUp.cards(entries, known).filter { it.item != null && !it.direct }
             .take(MAX)
             .map { Card(cardId(profileId, it.key), it) }
 
@@ -65,7 +63,7 @@ object HomeRow {
     fun refresh(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val app = context.applicationContext
-        val cards = if (AppGraph.settings.homeRow) cards(AppGraph.watch.entries.value.values, AppGraph.watch.profileId) else emptyList()
+        val cards = if (AppGraph.settings.homeRow) cards(AppGraph.watch.entries.value.values, AppGraph.watch.profileId, AppGraph.nextUp.known.value) else emptyList()
         // Phones and some boxes have no TV provider: then there's simply no row.
         worker.execute { runCatching { write(app, cards) }.onFailure { Log.w(TAG, "home row not updated: $it") } }
     }
@@ -95,7 +93,8 @@ object HomeRow {
         val episode = e.key.startsWith("e:")
         put(TvContract.WatchNextPrograms.COLUMN_TYPE,
             if (episode) TvContract.WatchNextPrograms.TYPE_TV_EPISODE else TvContract.WatchNextPrograms.TYPE_MOVIE)
-        put(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+        put(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE,
+            if (e.isNext) TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
         put(TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS, e.updatedAt)
         put(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS, e.positionMs.toInt())
         put(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS, e.durationMs.toInt())

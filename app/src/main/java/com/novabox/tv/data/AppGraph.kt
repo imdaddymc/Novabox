@@ -16,6 +16,8 @@ object AppGraph {
         private set
     lateinit var watch: WatchStore
         private set
+    lateinit var nextUp: NextUp
+        private set
     lateinit var recent: RecentChannelsStore
         private set
     lateinit var freeCheck: FreeTvCheck
@@ -59,6 +61,7 @@ object AppGraph {
         categories = CategoryStore(app) { profiles.active }
         subtitles = FoundSubtitles(app)
         watch = WatchStore(app)
+        nextUp = NextUp(app)
         episodes = EpisodeTracker(app)
         // A watchlist film watched to the end leaves the watchlist; offer to keep it as a favourite.
         watch.onFilmFinished = { e ->

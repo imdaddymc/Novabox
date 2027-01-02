@@ -523,7 +523,8 @@ class PlayerActivity : ComponentActivity() {
         if (isFinishing && !handedOff) com.novabox.tv.data.LastWatched.clear(this)
         // Saved before the screen underneath comes back, so a show's page opened from Continue watching
         // lands on the episode just watched (onStop runs only after that page has resumed).
-        if (isFinishing) saveProgress()
+        // Left during credits seen on screen: the episode is finished (2.17).
+        if (isFinishing) saveProgress(ended = creditsFrom >= 0 && ::player.isInitialized && player.currentPosition >= creditsFrom)
     }
     /** Stands in for what is on screen in tests, which have no video. */
     @androidx.annotation.VisibleForTesting internal var pictureForTests: (() -> android.graphics.Bitmap)? = null
@@ -564,6 +565,9 @@ class PlayerActivity : ComponentActivity() {
     private fun muteOwnSubtitles() {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
     }
+
+    /** Where the credits were seen on screen in the episode playing, in ms; -1 when they weren't. */
+    private var creditsFrom = -1L
 
     /** The film or episode playing, for saving where the user stopped. */
     private var vodReq: PlayRequest.Vod? = null
@@ -880,6 +884,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(creditsSeen) {
+            creditsFrom = if (creditsSeen) player.currentPosition else -1L
             if (creditsSeen) {
                 val n = lookUpNext()?.await() ?: return@LaunchedEffect
                 if (!ended && upNext == null) { fromCredits = true; upNext = n }

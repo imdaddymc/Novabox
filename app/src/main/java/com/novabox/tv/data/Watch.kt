@@ -27,10 +27,16 @@ data class WatchEntry(
     val watched: Boolean,
     /** The film or series, for opening its page; null for Real-Debrid. */
     val item: VodItem?,
+    /** The next episode of a show in Continue watching: the finished one's key (2.17, see [NextUp]). Not saved. */
+    val after: String = "",
 ) {
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     /** Worth offering in "Continue watching": started, not finished. */
     val inProgress: Boolean get() = !watched && positionMs >= MIN_RESUME_MS && (durationMs <= 0 || positionMs < durationMs * DONE_AT)
+    /** A next episode that hasn't been started. */
+    val isNext: Boolean get() = after.isNotEmpty() && positionMs <= 0
+    /** What to hand [WatchStore.dismiss] to take this off Continue watching. */
+    val dismissKey: String get() = after.ifEmpty { key }
     val isSeries: Boolean get() = key.startsWith("e:") || (item?.kind == VodKind.SERIES)
 
     fun toJson() = JSONObject().apply {
@@ -114,7 +120,9 @@ class WatchStore(context: Context) {
         val now = (olderThan ?: System.currentTimeMillis()) - list.size - 1
         val changed = list.mapIndexed { i, e ->
             val old = _entries.value[e.key]
-            e.key to (old ?: e).copy(watched = watched, positionMs = 0, updatedAt = now + i + 1)
+            // Watched keeps a position: none means taken off Continue watching (2.17).
+            val base = old ?: e
+            e.key to base.copy(watched = watched, positionMs = if (watched) base.durationMs.coerceAtLeast(1000) else 0, item = base.item ?: e.item, updatedAt = now + i + 1)
         }
         _entries.value = _entries.value + changed
         persist()
@@ -133,19 +141,16 @@ class WatchStore(context: Context) {
 
     /**
      * Takes [key] out of "Continue watching" (and, for a show, its other part-watched episodes),
-     * keeping which episodes were watched.
+     * keeping which episodes were watched. For a show's next episode, [key] is the finished one's ([WatchEntry.dismissKey]).
      */
     fun dismiss(key: String) {
         val e = _entries.value[key] ?: return
         val same = _entries.value.values.filter { it.key == key || (e.item != null && it.item?.id == e.item.id && it.inProgress) }
         // A new time, so the change wins when synced.
         val now = System.currentTimeMillis()
-        _entries.value = _entries.value + same.associate { it.key to it.copy(positionMs = 0, updatedAt = now) }
+        _entries.value = _entries.value + same.associate { it.key to it.copy(positionMs = 0, updatedAt = if (it.key == key) now + 1 else now) }
         persist()
     }
-
-    /** Started but not finished, newest first. */
-    fun continueWatching(): List<WatchEntry> = _entries.value.values.filter { it.inProgress }.sortedByDescending { it.updatedAt }
 
     companion object { private const val DEBRID = "debrid" }
 }

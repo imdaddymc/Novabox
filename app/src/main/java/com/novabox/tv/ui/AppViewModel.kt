@@ -204,6 +204,7 @@ class AppViewModel : ViewModel() {
         AppGraph.favorites.switchProfile(p.id)
         AppGraph.watchlist.switchProfile(p.id)
         AppGraph.watch.switchProfile(p.id)
+        AppGraph.nextUp.switchProfile(p.id)
         AppGraph.recent.switchProfile(p.id)
         backStack.clear()
         backStack.add(Route.Connecting)
@@ -212,7 +213,7 @@ class AppViewModel : ViewModel() {
         connectJob?.cancel()
         keepAliveJob?.cancel()
         guideSaver?.cancel(); guideSaver = null; savedGuideAt.clear()
-        episodeJob?.cancel(); planJob?.cancel(); com.novabox.tv.data.Notices.clear()
+        episodeJob?.cancel(); nextJob?.cancel(); planJob?.cancel(); com.novabox.tv.data.Notices.clear()
         sectionJobs.values.forEach { it.cancel() }; sectionJobs.clear(); sectionText.clear(); sectionQuery.clear()
         searchJob?.cancel(); searching = false
         searchQuery = ""; searchChannels = emptyList(); searchMovies = emptyList(); searchSeries = emptyList()
@@ -263,6 +264,7 @@ class AppViewModel : ViewModel() {
                 }
                 startKeepAlive()
                 startEpisodeChecks(c, p.id)
+                startNextUp(c, p.id)
                 startPlanChecks(c, p.id)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -291,6 +293,16 @@ class AppViewModel : ViewModel() {
                 runCatching { com.novabox.tv.data.EpisodeTracker.checkAll(c, profileId) }
                 delay(3 * 60 * 60 * 1000L)
             }
+        }
+    }
+
+    private var nextJob: Job? = null
+
+    /** Finds the episode after each finished one, for Continue watching (2.17). */
+    private fun startNextUp(c: StalkerClient, profileId: String) {
+        nextJob?.cancel()
+        nextJob = viewModelScope.launch {
+            AppGraph.nextUp.follow(c, profileId, AppGraph.watch) { com.novabox.tv.data.HomeRow.refresh(AppGraph.appContext) }
         }
     }
 
@@ -325,7 +337,7 @@ class AppViewModel : ViewModel() {
         // Whatever page was open when Lodestar was left makes way.
         while (backStack.size > 1) pop()
         withTimeoutOrNull(30_000) { androidx.compose.runtime.snapshotFlow { route }.first { it == Route.Home } } ?: return null
-        val e = AppGraph.watch.get(pick.key)
+        val e = com.novabox.tv.data.NextUp.cards(AppGraph.watch.entries.value.values, AppGraph.nextUp.known.value).firstOrNull { it.key == pick.key } ?: AppGraph.watch.get(pick.key)
         if (e == null) showToast("That title isn't in Continue watching any more")
         return e
     }

@@ -847,6 +847,8 @@ class PlayerActivity : ComponentActivity() {
             val f = withContext(Dispatchers.IO) { AppGraph.subtitles.load(req.key) }
             if (f != null) { found = f; if (f.on) muteOwnSubtitles() }
         }
+        // The connection dropped (the router restarting, say): how often it was picked up again since it last played steadily.
+        var drops by remember { mutableIntStateOf(0) }
         var fixStep by remember { mutableIntStateOf(0) }
         // It won't play: why, on a card with Try again (2.13). [refused]: the provider said no to the link.
         var failed by remember { mutableStateOf<String?>(null) }
@@ -909,6 +911,11 @@ class PlayerActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             while (true) { delay(10_000); if (player.isPlaying) saveProgress() }
         }
+        // Playing for a while again: the next lost connection gets all its tries.
+        LaunchedEffect(drops) {
+            var steady = 0
+            while (drops > 0) { delay(1000); steady = if (player.isPlaying) steady + 1 else 0; if (steady >= 60) drops = 0 }
+        }
         DisposableEffect(Unit) {
             val l = object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
@@ -930,6 +937,29 @@ class PlayerActivity : ComponentActivity() {
             if (n == null) finish() else { status = null; upNext = n }
         }
         usePlayerError {
+            if (Reconnect.isNetwork(it)) {
+                val at = player.currentPosition
+                val offline = !Reconnect.online(this@PlayerActivity)
+                // Online, only a film that was already going: one that never started may just be a dead copy.
+                if (drops < Reconnect.MAX_TRIES && (offline || at > 0)) {
+                    drops++
+                    android.util.Log.w("NovaPlay", "connection lost at $at ms (offline: $offline), try $drops")
+                    status = Reconnect.MESSAGE
+                    scope.launch {
+                        if (Reconnect.wait(this@PlayerActivity)) {
+                            skipTap.jumpTo(player.currentPosition.coerceAtLeast(0))
+                            player.prepare()
+                            status = null
+                        } else giveUp("${streamProblem(it)} (${detailed(it)})")
+                    }
+                    return@usePlayerError
+                }
+            } else if (drops > 0 && "BAD_HTTP_STATUS" in it && !req.direct) {
+                // The link ran out while the connection was down: carry on from here with a new one.
+                drops = 0
+                tryAgain()
+                return@usePlayerError
+            }
             // A better copy that won't play gives way to the next, then to the film as picked.
             if (!req.direct && copyIndex < copies.size - 1) {
                 copyIndex++
@@ -1536,7 +1566,8 @@ class PlayerActivity : ComponentActivity() {
                     catch (e: com.novabox.tv.data.LinkRefused) { status = null; refused = e.reason; return@later }
                     catch (e: Exception) { null }
                     if (current()?.id != on) return@later
-                    link?.let { tuned = on; play(it) }
+                    if (link == null) { status = null; stuck = streamProblem("NETWORK"); return@later }
+                    tuned = on; play(link)
                 }
                 watchStart()
             }
@@ -1544,6 +1575,15 @@ class PlayerActivity : ComponentActivity() {
         usePlayerError { code ->
             val c = current() ?: return@usePlayerError
             if (tuned != c.id) return@usePlayerError
+            // No network at all (the router restarting, say): nothing is wrong with the channel, so wait for it.
+            if (Reconnect.isNetwork(code) && !Reconnect.online(this@PlayerActivity)) {
+                status = Reconnect.MESSAGE
+                later {
+                    if (Reconnect.wait(this@PlayerActivity)) retune(copies.getOrNull(copyIndex) ?: c)
+                    else { status = null; stuck = streamProblem(code) }
+                }
+                return@usePlayerError
+            }
             // Best version: a copy that won't play (the TV can't decode it, or it's down) gives way
             // to the next best before any retries.
             if (!req.direct && copyIndex < copies.size - 1) {

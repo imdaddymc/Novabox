@@ -290,7 +290,9 @@ fun PosterCard(
  */
 @Composable
 fun PosterInfo(title: String, facts: List<String>, plot: String, modifier: Modifier = Modifier) {
-    Column(modifier.testTag("posterInfo").fillMaxWidth().height(96.dp).padding(start = 12.dp, end = 12.dp)) {
+    // Taller with the TV's larger text sizes, so the plot isn't cut through.
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Column(modifier.testTag("posterInfo").fillMaxWidth().height(96.dp * scale).padding(start = 12.dp, end = 12.dp)) {
         Text(title, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(facts.filter { it.isNotBlank() }.joinToString("  ·  "), fontSize = 13.sp, lineHeight = 19.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (plot.isNotBlank()) Text(plot, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp).widthIn(max = 640.dp))

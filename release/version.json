@@ -1,7 +1,7 @@
 {
-  "versionCode": 75,
-  "versionName": "2.14.0",
-  "notes": "Lodestar 2.14.0: a new playback log (Settings, Network) shows slow starts and stops to buffer with their likely cause, and can be read from a phone or computer on the same Wi-Fi. The network check now also shows your Wi-Fi band, router response, speed dips and the TV's free memory.",
+  "versionCode": 76,
+  "versionName": "2.15.0",
+  "notes": "Lodestar 2.15.0: a fresh, flat look with no gradients and a new star logo. Pick from four colour schemes in Settings, Colours. Film details now show above the posters, the menu shrinks to icons, the TV guide shows channel names, and series pages use the whole screen.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

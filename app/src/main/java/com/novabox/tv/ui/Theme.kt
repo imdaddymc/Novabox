@@ -47,6 +47,9 @@ data class Scheme(
     val onLive: Color,
     val heart: Color,
     val danger: Color,
+    /** Test results: all good, and worth a look. Never the same colour as each other. */
+    val good: Color,
+    val warn: Color,
     /** The star in the menu. */
     val mark: Color,
     val block: Color = panel,
@@ -66,7 +69,7 @@ object Schemes {
         text = Color(0xFFF4F0E6), muted = Color(0xFFA6B4C7),
         focus = Color(0xFFF2B84B), onFocus = Color(0xFF17120A), onFocusMuted = Color(0xFF5A4310),
         accent = Color(0xFFF2B84B), selected = Color(0xFF2B4567), live = Color(0xFFF2B84B), onLive = Color(0xFF17120A),
-        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), mark = Color(0xFFF2B84B),
+        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), good = Color(0xFF7FD6A0), warn = Color(0xFFFFC857), mark = Color(0xFFF2B84B),
         corner = 14.dp, posterCorner = 12.dp, buttonCorner = null,
     )
     val CHARCOAL = Scheme(
@@ -74,8 +77,8 @@ object Schemes {
         bg = Color(0xFF1B1C1F), panel = Color(0xFF27292D), raised = Color(0xFF34373D),
         text = Color(0xFFF5F5F3), muted = Color(0xFFACAFB6),
         focus = Color(0xFFFFFFFF), onFocus = Color(0xFF17181A), onFocusMuted = Color(0xFF55585E),
-        accent = Color(0xFFFF6F4D), selected = Color(0xFF34373D), live = Color(0xFFFF6F4D), onLive = Color(0xFF1B0D08),
-        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), mark = Color(0xFFFF6F4D), bar = true,
+        accent = Color(0xFFFF6F4D), selected = Color(0xFF454951), live = Color(0xFFFF6F4D), onLive = Color(0xFF1B0D08),
+        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), good = Color(0xFF7FD6A0), warn = Color(0xFFFFC857), mark = Color(0xFFFF6F4D), bar = true,
         corner = 4.dp, posterCorner = 4.dp, buttonCorner = 4.dp,
     )
     val PINE = Scheme(
@@ -84,7 +87,7 @@ object Schemes {
         text = Color(0xFFF6EFDD), muted = Color(0xFFA8C0B2),
         focus = Color(0xFFF6EFDD), onFocus = Color(0xFF11281F), onFocusMuted = Color(0xFF4C6357),
         accent = Color(0xFFF4A05F), selected = Color(0xFF2C5543), live = Color(0xFFF4A05F), onLive = Color(0xFF24140A),
-        heart = Color(0xFFFF7A86), danger = Color(0xFFFF8F80), mark = Color(0xFFF4A05F),
+        heart = Color(0xFFFF7A86), danger = Color(0xFFFF8F80), good = Color(0xFF8FE0A8), warn = Color(0xFFFFCB5C), mark = Color(0xFFF4A05F),
         corner = 10.dp, posterCorner = 8.dp, buttonCorner = 10.dp,
     )
     val DAYLIGHT = Scheme(
@@ -93,7 +96,7 @@ object Schemes {
         text = Color(0xFF14202E), muted = Color(0xFF536072),
         focus = Color(0xFF1D4ED2), onFocus = Color(0xFFFFFFFF), onFocusMuted = Color(0xFFD3DEFF),
         accent = Color(0xFF1D4ED2), selected = Color(0xFFC9D6F5), live = Color(0xFFC8420F), onLive = Color(0xFFFFFFFF),
-        heart = Color(0xFFC8264A), danger = Color(0xFFB3261E), mark = Color(0xFF14202E),
+        heart = Color(0xFFC8264A), danger = Color(0xFFB3261E), good = Color(0xFF1B7A43), warn = Color(0xFF8A5A00), mark = Color(0xFF14202E),
         block = Color(0xFFD9E0E9), blockNow = Color(0xFFFFFFFF),
         corner = 10.dp, posterCorner = 8.dp, buttonCorner = 10.dp,
     )
@@ -106,7 +109,7 @@ object Schemes {
         dark = true, bg = Color(0xFF0F1720), panel = Color(0xFF1A2430), raised = Color(0xFF2A3644),
         text = Color(0xFFF3F6FA), muted = Color(0xFFA9B5C4), focus = Color(0xFF8FB0FF), onFocus = Color(0xFF0F1720), onFocusMuted = Color(0xFF2C3E5C), accent = Color(0xFF8FB0FF),
         selected = Color(0xFF29406F), live = Color(0xFFF0764A), onLive = Color(0xFF1B0D08),
-        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), mark = Color(0xFFF3F6FA),
+        heart = Color(0xFFFF6B81), danger = Color(0xFFFF8A80), good = Color(0xFF7FD6A0), warn = Color(0xFFFFC857), mark = Color(0xFFF3F6FA),
         block = Color(0xFF1A2430), blockNow = Color(0xFF2A3644),
     )
 
@@ -134,6 +137,8 @@ object Palette {
     /** Favourites are hearts everywhere (matching the Favourites tab); stars are only for ratings. */
     val heart: Color @Composable @ReadOnlyComposable get() = LocalScheme.current.heart
     val danger: Color @Composable @ReadOnlyComposable get() = LocalScheme.current.danger
+    val good: Color @Composable @ReadOnlyComposable get() = LocalScheme.current.good
+    val warn: Color @Composable @ReadOnlyComposable get() = LocalScheme.current.warn
     /** The unfilled part of a progress bar, and hairlines. */
     val track: Color @Composable @ReadOnlyComposable get() = LocalScheme.current.text.copy(alpha = 0.2f)
     val buttonShape: RoundedCornerShape @Composable @ReadOnlyComposable get() =

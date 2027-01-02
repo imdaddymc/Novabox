@@ -135,9 +135,10 @@ class SettingsStore(context: Context) {
     private val schemeNow = kotlinx.coroutines.flow.MutableStateFlow(prefs.getString(SCHEME, null).orEmpty())
     /** The colour scheme's id (see ui/Theme.kt), "" until one is picked. Every screen follows it at once, also when a sync brings a new one. */
     val scheme: kotlinx.coroutines.flow.StateFlow<String> = schemeNow
-    fun pickScheme(id: String) { prefs.edit().putString(SCHEME, id).apply() }
-    // Kept in a field: the preferences only hold listeners weakly.
-    private val schemeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+    fun pickScheme(id: String) { schemeNow.value = id; prefs.edit().putString(SCHEME, id).apply() }
+    // For a pick that arrives with a sync. Kept in a field, as the preferences only hold listeners weakly, and with @Keep,
+    // as the release build drops a field nothing reads: then the listener was soon gone and picking did nothing (2.17.1).
+    @androidx.annotation.Keep private val schemeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
         if (key == SCHEME || key == null) schemeNow.value = p.getString(SCHEME, null).orEmpty()
     }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
     var bufferSeconds: Int

@@ -1,6 +1,7 @@
 package com.novabox.tv.player
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.tv.material3.Icon
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -188,6 +189,27 @@ private val NextIcon = materialIcon(name = "NextEpisode") {
     }
 }
 
+/**
+ * Text straight on the picture (2.17.1, Hussain's ask: no shaded panel behind the controls). Like subtitles it has a
+ * dark outline, so it can be read on a bright scene too.
+ */
+@Composable
+private fun PictureText(
+    text: String, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit, fontWeight: FontWeight = FontWeight.Medium,
+    color: Color = Color.White, maxLines: Int = 1, lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+) {
+    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 3.dp.toPx() }
+    val outline = androidx.tv.material3.LocalTextStyle.current.copy(
+        drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(edge, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    Box(modifier) {
+        Text(text, Modifier.clearAndSetSemantics {}, fontSize = fontSize, fontWeight = fontWeight, color = Color(0xE6000000), maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis, lineHeight = lineHeight, textAlign = textAlign, style = outline)
+        Text(text, fontSize = fontSize, fontWeight = fontWeight, color = color, maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis, lineHeight = lineHeight, textAlign = textAlign)
+    }
+}
+
 /** A round icon button for the player controls. Its name shows underneath while it has focus. */
 @Composable
 private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, icon: @Composable () -> Unit) {
@@ -202,10 +224,8 @@ private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modif
         ) { _ ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { icon() }
         }
-        Text(
-            label, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp,
-            color = Color.White, modifier = Modifier.padding(top = 5.dp).height(26.dp).alpha(if (focused) 1f else 0f),
-        )
+        PictureText(label, Modifier.padding(top = 5.dp).height(26.dp).alpha(if (focused) 1f else 0f),
+            fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -245,20 +265,19 @@ internal fun VodControls(
                 if (e.type == KeyEventType.KeyUp) onHide()
                 true
             }
-            .background(Palette.bg.copy(alpha = 0.9f))
-            .padding(start = 56.dp, end = 56.dp, top = 24.dp, bottom = 36.dp)
+            .padding(start = 56.dp, end = 56.dp, bottom = 26.dp)
     ) {
         // The names make way for the picture above the timeline while scrubbing.
-        Column(Modifier.alpha(if (preview?.from != null) 0f else 1f)) {
-            Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
-            if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.accent)
+        Row(Modifier.alpha(if (preview?.from != null) 0f else 1f)) {
+            PictureText(req.title, Modifier.weight(1f, fill = false).alignByBaseline(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            val more = listOfNotNull(req.subtitle.takeIf { it.isNotBlank() }, if (resumedAt > 0) "Resumed from ${formatTime(resumedAt)}" else null)
+            if (more.isNotEmpty()) PictureText(more.joinToString("  ·  "), Modifier.padding(start = 14.dp).alignByBaseline(), fontSize = 15.sp)
         }
         Spacer(Modifier.height(14.dp))
         SeekBar(position, duration, onSeekTo, onToggle,
             // ▼ always lands on Play, not on whichever button sits under the middle of the bar (2.13).
             Modifier.focusRequester(first).focusProperties { down = play }, startDir, preview)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = RowGap, verticalAlignment = Alignment.CenterVertically) {
             // Icon buttons, like a TV remote's transport keys; the focused one shows its name underneath.
             PlayerIconButton("Back 10 seconds", onBack10) { SkipIcon(back = true, seconds = 10) }
@@ -307,9 +326,9 @@ private fun SeekBar(
     val shown = target ?: position
     val fraction = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(formatTime(position), fontSize = 14.sp, color = Color.White, modifier = Modifier.width(80.dp))
+        PictureText(formatTime(position), Modifier.width(80.dp), fontSize = 14.sp)
         androidx.compose.foundation.layout.BoxWithConstraints(
-            Modifier.weight(1f).height(56.dp)
+            Modifier.weight(1f).height(44.dp)
                 .then(modifier)
                 .onFocusChanged {
                     // Only on losing focus: the first callback (not focused yet) mustn't drop the opening step.
@@ -358,7 +377,10 @@ private fun SeekBar(
             contentAlignment = Alignment.CenterStart,
         ) {
             val barH = if (focused) 8.dp else 4.dp
-            Box(Modifier.fillMaxWidth().height(barH).background(Palette.track, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            // Dark under the light: it shows on a bright scene and on a dark one.
+            val barShape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+            Box(Modifier.fillMaxWidth().height(barH + 2.dp).background(Color(0x99000000), barShape))
+            Box(Modifier.fillMaxWidth().height(barH).background(Color(0x59FFFFFF), barShape))
             Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
             if (focused) {
                 val x = maxWidth * fraction
@@ -377,8 +399,7 @@ private fun SeekBar(
                 )
             }
         }
-        Text(if (duration > 0) formatTime(duration) else "--:--", fontSize = 14.sp, color = Palette.muted,
-            modifier = Modifier.width(80.dp).padding(start = 12.dp))
+        PictureText(if (duration > 0) formatTime(duration) else "--:--", Modifier.width(80.dp).padding(start = 12.dp), fontSize = 14.sp)
     }
 }
 
@@ -1865,7 +1886,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun InfoBar(
+    internal fun InfoBar(
         c: Channel, epg: List<EpgEntry>, isFav: Boolean, menu: Boolean, canFavourite: Boolean,
         lastChannel: Channel?, audioChoices: Int, subtitleChoices: Int,
         onFav: () -> Unit, onList: () -> Unit, onLast: () -> Unit, onTracks: (Int) -> Unit,
@@ -1880,30 +1901,29 @@ class PlayerActivity : ComponentActivity() {
             Modifier.fillMaxWidth()
                 // One Back closes the menu; left to Compose, the first only took focus off its button (2.13).
                 .then(if (menu) Modifier.onBackKey(onClose) else Modifier)
-                .background(Palette.bg.copy(alpha = 0.9f))
                 // Wide margins: many TVs crop the picture's edges (overscan).
-                .padding(start = 80.dp, end = 80.dp, top = 24.dp, bottom = 44.dp)
+                .padding(start = 80.dp, end = 80.dp, bottom = 36.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(c.logo, c.name, 64.dp)
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${c.number}", color = Palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        PictureText("${c.number}", color = Palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(12.dp))
-                        Text(c.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        PictureText(c.name, Modifier.weight(1f, fill = false), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         if (isFav) { Spacer(Modifier.width(10.dp)); FavMark(true, 22.dp) }
                     }
-                    if (c.note.isNotBlank()) Text(c.note, fontSize = 14.sp, color = Palette.muted)
+                    if (c.note.isNotBlank()) PictureText(c.note, fontSize = 14.sp)
                     if (now != null) {
-                        Text("Now: ${now.title}", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ProgressBar(now.progressSafe(), Modifier.width(420.dp).padding(vertical = 6.dp))
+                        PictureText("Now: ${now.title}", fontSize = 16.sp)
+                        ProgressBar(now.progressSafe(), Modifier.width(420.dp).padding(vertical = 6.dp).background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
                     }
-                    if (next != null) Text("Next: ${next.title}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (next != null) PictureText("Next: ${next.title}", fontSize = 14.sp)
                 }
             }
             if (menu) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
                 // The padding inside the scroll leaves room for the focused button to grow without being clipped.
                 val menuRow = rememberScrollState()
                 val scope = rememberCoroutineScope()
@@ -1924,7 +1944,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             } else {
                 Spacer(Modifier.height(10.dp))
-                Text("OK: menu   ·   ▲▼: change channel   ·   ◀: channel list   ·   Back: exit", fontSize = 13.sp, color = Palette.muted)
+                PictureText("OK: menu   ·   ▲▼: change channel   ·   ◀: channel list   ·   Back: exit", fontSize = 13.sp)
             }
         }
     }

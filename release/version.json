@@ -1,7 +1,7 @@
 {
-  "versionCode": 80,
-  "versionName": "2.17.0",
-  "notes": "Lodestar 2.17.0: finish an episode without starting the next, and the show stays in Continue watching with the next episode ready to play. Leaving while the credits are on screen counts as finished. Also fixed: the next episode could be marked as watched without playing, pausing now holds the Up next countdown, and pause works while a film is loading.",
+  "versionCode": 81,
+  "versionName": "2.17.1",
+  "notes": "Lodestar 2.17.1: picking a colour scheme in Settings, Colours now changes the whole app right away. The shaded panel behind the player's controls is gone, for films and live TV, and the play bar is smaller.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

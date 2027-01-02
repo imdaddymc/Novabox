@@ -45,8 +45,8 @@ class CategoryStore(context: Context, private val currentProfile: () -> Profile?
     /** Changes whenever any layout does, from the editor or a sync. */
     val layouts: StateFlow<Map<String, CategoryLayout>> = _layouts
 
-    // Held here because Android only keeps a weak reference to it.
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY) _layouts.value = read() }
+    // Held here because Android only keeps a weak reference to it; @Keep, or the release build drops the field.
+    @androidx.annotation.Keep private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY) _layouts.value = read() }
     init { prefs.registerOnSharedPreferenceChangeListener(listener) }
 
     private fun keyOf(section: CategorySection): String? = currentProfile()?.let { SyncFormat.profileKey(it) + "|" + section.key }

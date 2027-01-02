@@ -149,11 +149,11 @@ class SyncManager(private val context: Context, private val defaultServer: Strin
     /** Called after a sync changed this TV's lists, to refresh what's on screen. */
     var onDataChanged: (() -> Unit)? = null
 
-    // Any change to the synced stores schedules a sync. Android holds these weakly, so keep them here.
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    // Any change to the synced stores schedules a sync. Android holds these weakly, so keep them here (@Keep: the release build drops fields nothing reads).
+    @androidx.annotation.Keep private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!applying && key != null) soon()
     }
-    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    @androidx.annotation.Keep private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!applying && key in SyncFormat.SETTINGS) soon()
     }
 

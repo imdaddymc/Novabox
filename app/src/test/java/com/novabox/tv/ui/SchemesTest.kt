@@ -3,6 +3,8 @@ package com.novabox.tv.ui
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -110,6 +112,16 @@ class SchemesTest {
             assertTrue("${s.id} focused second line ${contrast(s.onFocusMuted, s.focus)}", contrast(s.onFocusMuted, s.focus) >= 4f)
             assertTrue("${s.id} live badge ${contrast(s.onLive, s.live)}", contrast(s.onLive, s.live) >= 4.4f)
         }
+    }
+
+    @Test fun aPickCountsWithoutTheListener() {
+        // The release build once lost the preferences listener, so a pick must not depend on it (2.17.1).
+        val s = AppGraph.settings
+        val f = s.javaClass.getDeclaredField("schemeListener").apply { isAccessible = true }
+        ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("settings", 0)
+            .unregisterOnSharedPreferenceChangeListener(f.get(s) as android.content.SharedPreferences.OnSharedPreferenceChangeListener)
+        s.pickScheme("charcoal")
+        assertEquals("charcoal", s.scheme.value)
     }
 
     @Test fun pickingColoursWithTheRemote() {
@@ -229,13 +241,23 @@ class SchemesTest {
         for (s in Schemes.all) { AppGraph.settings.pickScheme(s.id); rule.mainClock.advanceTimeBy(900); shot("${s.id}-splash"); rule.mainClock.autoAdvance = false } }
     @Test fun shotPlayer() {
         if (!on) return
+        // A bright scene above a dark one: the controls have no panel behind them.
+        var scene by androidx.compose.runtime.mutableStateOf(Color(0xFFE9EEF2))
+        var live by androidx.compose.runtime.mutableIntStateOf(0)
+        val activity = org.robolectric.Robolectric.buildActivity(com.novabox.tv.player.PlayerActivity::class.java).get()
+        val now = System.currentTimeMillis()
         rule.setContent { NovaTheme(overVideo = true) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF6B7F8C))) {
-                com.novabox.tv.player.VodControls(
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(scene), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                if (live == 0) com.novabox.tv.player.VodControls(
                     com.novabox.tv.data.PlayRequest.Vod(titles[0], "cmd", 2, "Season 1 · Episode 2"), true, 1_200_000, 3_000_000, 0, 0,
-                    {}, {}, {}, {}, {}, {}, {}, modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter), onNextEpisode = {})
+                    {}, {}, {}, {}, {}, {}, {}, onNextEpisode = {})
+                else activity.InfoBar(Channel("1", "CBC Toronto HD", 101, "cmd", "", "1", false),
+                    listOf(EpgEntry("The National", "", now - 1_200_000, now + 1_200_000), EpgEntry("Hockey Night", "", now + 1_200_000, now + 5_000_000)),
+                    true, live == 2, true, null, 2, 1, {}, {}, {}, {}, {}, {}, {})
             }
         } }
-        rule.waitForIdle(); press(Key.DirectionDown); each("player")
+        rule.waitForIdle(); told(); shot("play-bar-bright"); press(Key.DirectionDown); each("player")
+        scene = Color(0xFF10151A); told(); shot("play-bar-dark")
+        live = 1; scene = Color(0xFFE9EEF2); told(); shot("live-bright"); live = 2; told(); shot("live-menu-bright")
     }
 }

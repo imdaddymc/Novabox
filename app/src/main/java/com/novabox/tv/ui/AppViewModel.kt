@@ -37,6 +37,8 @@ sealed interface Route {
     data class EditProfile(val profile: Profile?, val firstRun: Boolean = false) : Route
     data class Error(val message: String) : Route
     data object NetworkCheck : Route
+    /** Stalls and their likely causes (2.14). */
+    data object PlaybackLog : Route
     /** Hide and reorder categories (2.10), opened on [section]. */
     data class EditCategories(val section: com.novabox.tv.data.CategorySection) : Route
 }

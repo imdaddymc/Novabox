@@ -46,6 +46,7 @@ object AppGraph {
         if (initialised) return
         val app = context.applicationContext
         appContext = app
+        PlaybackLog.init(app)
         profiles = ProfileStore(app)
         favorites = FavoritesStore(app)
         watchlist = WatchlistStore(app)

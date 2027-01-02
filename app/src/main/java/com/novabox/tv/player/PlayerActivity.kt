@@ -402,6 +402,10 @@ internal fun formatTime(ms: Long): String {
 class PlayerActivity : ComponentActivity() {
 
     private lateinit var player: ExoPlayer
+    /** Writes stalls and their likely cause to the playback log (2.14). */
+    private var monitor: PlaybackMonitor? = null
+    /** The live channel being opened, for the playback log. */
+    private var liveName = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -416,6 +420,7 @@ class PlayerActivity : ComponentActivity() {
         val dataSource = OkHttpDataSource.Factory(http)
             .setUserAgent(headers["User-Agent"])
             .setDefaultRequestProperties(headers - "User-Agent")
+            .setTransferListener(PlaybackMonitor.counter)
         // The decoded sound also goes past the intro/credits listener (see SkipTap).
         val renderers = (object : DefaultRenderersFactory(applicationContext) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -439,6 +444,7 @@ class PlayerActivity : ComponentActivity() {
             .setLoadControl(AppGraph.settings.bufferSeconds.let { if (req is PlayRequest.Vod) Buffering.film(it) else Buffering.live(it) })
             .build()
         player.playWhenReady = true
+        monitor = PlaybackMonitor(this, player)
         val settings = AppGraph.settings
         subtitleSize = settings.subtitleSize
         player.trackSelectionParameters = preferredTracks(player.trackSelectionParameters, settings.audioLang, settings.subtitleLang)
@@ -579,6 +585,7 @@ class PlayerActivity : ComponentActivity() {
         streamSerial++
         lastUrl = url
         android.util.Log.i("NovaPlay", "play ${if (forceHls) "(hls) " else ""}$url")
+        monitor?.opening(vodReq?.let { r -> listOf(r.title, r.subtitle).filter { it.isNotBlank() }.joinToString(", ") } ?: liveName, url)
         skipTap.jumpTo(0)
         AudioDelay.ms = soundDelay
         val item = MediaItem.Builder().setUri(url).apply {
@@ -621,6 +628,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        monitor?.stop()
         if (::player.isInitialized && !handedOff) player.release()
     }
 
@@ -873,6 +881,7 @@ class PlayerActivity : ComponentActivity() {
                     copies = better.map { it.cmd } + req.cmd
                     copyIndex = 0
                     badgeNote = better.firstOrNull()?.name.orEmpty()
+                    monitor?.asking()
                     play(firstWorkingLink(client, copies, req.episode) { i -> copyIndex = i; badgeNote = if (i < better.size) better[i].name else "" })
                 }
                 if (startAt > 0) { seekVideo(startAt); resumedAt = startAt }
@@ -1434,6 +1443,7 @@ class PlayerActivity : ComponentActivity() {
             waiting.forEach { it.cancel() }; waiting.clear()
             copies = emptyList(); copyIndex = 0
             tuned = c.id.takeIf { adoptedChannelId == it }
+            liveName = c.name
             soundFor("live:${c.id}")
             if (adoptedChannelId == c.id) AudioDelay.ms = soundDelay
             status = "Tuning…"
@@ -1464,9 +1474,10 @@ class PlayerActivity : ComponentActivity() {
             try {
                 val client = AppGraph.client ?: error("Not connected")
                 // The preview left playing is kept only when it's already the copy we want.
-                if (adoptedChannelId == c.id && best.first().id == c.id) adoptedChannelId = null
+                if (adoptedChannelId == c.id && best.first().id == c.id) { adoptedChannelId = null; monitor?.carryOn(c.name) }
                 else {
                     adoptedChannelId = null
+                    monitor?.asking()
                     val link = client.liveLink(best.first(), fast = true)
                     tuned = c.id
                     play(link)

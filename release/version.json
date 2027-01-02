@@ -1,7 +1,7 @@
 {
-  "versionCode": 74,
-  "versionName": "2.13.3",
-  "notes": "Lodestar 2.13.3: films and episodes now keep more video ready and stay topped up, so short drops in the connection are less likely to stop them.",
+  "versionCode": 75,
+  "versionName": "2.14.0",
+  "notes": "Lodestar 2.14.0: a new playback log (Settings, Network) shows slow starts and stops to buffer with their likely cause, and can be read from a phone or computer on the same Wi-Fi. The network check now also shows your Wi-Fi band, router response, speed dips and the TV's free memory.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

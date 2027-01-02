@@ -152,6 +152,7 @@ private fun AppRoot(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () 
             is Route.EditProfile -> ProfileEditScreen(vm, r.profile, r.firstRun)
             is Route.Error -> ErrorScreen(vm, r.message)
             Route.NetworkCheck -> NetworkCheckScreen(vm)
+            Route.PlaybackLog -> PlaybackLogScreen()
             is Route.EditCategories -> EditCategoriesScreen(vm, r.section)
         }
     }

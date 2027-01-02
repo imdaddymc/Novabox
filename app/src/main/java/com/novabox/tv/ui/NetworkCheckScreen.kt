@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,9 +69,10 @@ fun NetworkCheckScreen(vm: AppViewModel) {
             Spacer(Modifier.height(28.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 NovaButton(if (vm.netRunning) "Testing…" else "Run again", { vm.runNetworkCheck() }, Modifier.focusRequester(fr), icon = Icons.Filled.Refresh, primary = true)
+                NovaButton("Playback log", { vm.push(Route.PlaybackLog) }, icon = Icons.Filled.Info)
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             checks.forEachIndexed { i, c -> CheckRow(i + 1, c) }
         }
     }
@@ -87,7 +89,7 @@ private fun CheckRow(n: Int, c: CheckResult) {
         CheckState.PENDING -> "$n" to Palette.muted
     }
     Row(
-        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(colour.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
@@ -97,22 +99,31 @@ private fun CheckRow(n: Int, c: CheckResult) {
         Column(Modifier.weight(1f)) {
             Text(c.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (c.state == CheckState.PENDING) Palette.muted else Color.Unspecified)
             if (c.detail.isNotBlank()) {
-                Text(c.detail, fontSize = 13.sp, color = if (c.state == CheckState.FAIL) Palette.danger.copy(alpha = 0.9f) else Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(c.detail, fontSize = 13.sp, lineHeight = 17.sp, color = if (c.state == CheckState.FAIL) Palette.danger.copy(alpha = 0.9f) else Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 private fun advice(checks: List<CheckResult>): String {
-    fun failed(i: Int) = checks.getOrNull(i)?.state == CheckState.FAIL
+    fun state(title: String) = checks.firstOrNull { it.title == title }?.state
+    fun failed(title: String) = state(title) == CheckState.FAIL
+    fun warned(title: String) = state(title) == CheckState.WARN
     return when {
-        failed(0) -> "The TV isn't on a network. Reconnect Wi-Fi or plug in the cable."
-        failed(1) -> "The TV is on your network but can't reach the internet. Restart your router."
-        failed(3) -> "The portal address can't be found. Check the URL in your profile, or ask your provider."
-        failed(4) -> "The portal server isn't answering. It may be down; try again later or ask your provider."
-        failed(5) -> "The portal rejected the login. Check the MAC address and that your subscription is active."
-        failed(6) -> "Logged in, but the stream didn't play. Try another channel or ask your provider."
-        failed(2) -> "Your connection is slow. Use a cable or move closer to the router for HD."
+        failed("Network connection") -> "The TV isn't on a network. Reconnect Wi-Fi or plug in the cable."
+        failed("Internet access") -> "The TV is on your network but can't reach the internet. Restart your router."
+        checks.any { it.title == "Portal server" && it.state == CheckState.FAIL && it.detail.startsWith("Can't find") } ->
+            "The portal address can't be found. Check the URL in your profile, or ask your provider."
+        failed("Portal server") -> "The portal server isn't answering. It may be down; try again later or ask your provider."
+        failed("Portal login") -> "The portal rejected the login. Check the MAC address and that your subscription is active."
+        failed("Live stream test") -> "Logged in, but the stream didn't play. Try another channel or ask your provider."
+        failed("Internet speed") -> "Your connection is slow. Use a cable or move closer to the router for HD."
+        warned("Router response") || warned("Network connection") ->
+            "The Wi-Fi is the weak spot. Move the TV to your router's 5 GHz network, move the router closer, or use a cable."
+        warned("Live stream test") && state("Internet speed") == CheckState.OK ->
+            "Your internet is fine, but this channel arrives slowly. That points to your provider."
+        warned("Internet speed") || warned("Live stream test") -> "It should work, but you may see some buffering."
+        warned("TV memory") -> "The network is fine, but the TV is short of memory. Restarting it usually helps."
         checks.any { it.state == CheckState.WARN } -> "It should work, but you may see some buffering."
         else -> "Your network and portal are working normally."
     }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,6 +172,10 @@ fun SettingsScreen(vm: AppViewModel) {
                             Text("Tests the TV's connection, your provider's server and a live stream, then says what to fix.", fontSize = 13.sp, color = Palette.muted)
                             Spacer(Modifier.height(10.dp))
                             NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
+                            Spacer(Modifier.height(22.dp))
+                            Text("The playback log shows when videos stopped to buffer and the likely cause. It stays on this TV.", fontSize = 13.sp, color = Palette.muted)
+                            Spacer(Modifier.height(10.dp))
+                            NovaButton("Playback log", { vm.push(Route.PlaybackLog) }, icon = Icons.Filled.Info)
                         }
                         SettingsSection.DEVELOPER -> {
                             SectionTitle("DEVELOPER TOOLS")

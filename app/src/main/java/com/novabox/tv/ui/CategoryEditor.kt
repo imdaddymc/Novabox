@@ -157,7 +157,7 @@ fun EditCategoriesScreen(vm: AppViewModel, start: CategorySection) {
                     FocusSurface(
                         // Only OK changes it: on the way to Hide all, or coming back from the list, you pass the others.
                         onClick = { section = s }, selected = s == section,
-                        shape = RoundedCornerShape(50), focusedScale = 1.03f, container = androidx.compose.ui.graphics.Color.Transparent,
+                        shape = Palette.buttonShape, focusedScale = 1.03f, container = androidx.compose.ui.graphics.Color.Transparent,
                         modifier = Modifier.fillMaxWidth().then(if (s == start) Modifier.focusRequester(firstPill) else Modifier),
                     ) { _ -> Text(s.label, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 }
@@ -166,7 +166,7 @@ fun EditCategoriesScreen(vm: AppViewModel, start: CategorySection) {
             val hiddenHere = all.count { it.id in layout.hidden }
             if (all.isNotEmpty()) {
                 Text(if (hiddenHere == 0) "${section.label}: all ${all.size} showing" else "${section.label}: ${all.size - hiddenHere} showing, $hiddenHere hidden",
-                    fontSize = 14.sp, color = Palette.teal, modifier = Modifier.padding(bottom = 10.dp))
+                    fontSize = 14.sp, color = Palette.accent, modifier = Modifier.padding(bottom = 10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // One button that flips, so focus stays put. Hiding all is the quick way to keep only a few.
                     val canHide = hiddenHere < all.size
@@ -179,7 +179,7 @@ fun EditCategoriesScreen(vm: AppViewModel, start: CategorySection) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Text(
                 if (moving != null) "▲ ▼ to move it, OK to drop it here" else "OK hides or shows a category. ▶ for Move and To top.",
-                fontSize = 14.sp, color = if (moving != null) Palette.gold else Palette.muted, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+                fontSize = 14.sp, color = if (moving != null) Palette.live else Palette.muted, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
             )
             if (rows.isEmpty()) CenterMessage(if (vm.client == null) "Connect a portal profile first" else "No categories loaded yet")
             LazyColumn(Modifier.focusProperties {
@@ -195,7 +195,7 @@ fun EditCategoriesScreen(vm: AppViewModel, start: CategorySection) {
                     Row(Modifier.onFocusChanged { if (it.hasFocus) lastRow = g.id }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FocusSurface(
                             onClick = { hide(if (hidden) layout.hidden - g.id else layout.hidden + g.id) },
-                            selected = carried, focusedScale = 1.01f, shape = RoundedCornerShape(50),
+                            selected = carried, focusedScale = 1.01f, shape = Palette.buttonShape,
                             modifier = Modifier.weight(1f).focusRequester(names.getOrPut(g.id) { FocusRequester() }),
                         ) { f ->
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).alpha(if (hidden && !f) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
@@ -225,7 +225,7 @@ fun EditCategoriesScreen(vm: AppViewModel, start: CategorySection) {
 
 @Composable
 private fun SmallAction(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, fr: FocusRequester, onClick: () -> Unit) {
-    FocusSurface(onClick, Modifier.width(104.dp).focusRequester(fr), shape = RoundedCornerShape(50), focusedScale = 1.04f) { _ ->
+    FocusSurface(onClick, Modifier.width(104.dp).focusRequester(fr), shape = Palette.buttonShape, focusedScale = 1.04f) { _ ->
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))

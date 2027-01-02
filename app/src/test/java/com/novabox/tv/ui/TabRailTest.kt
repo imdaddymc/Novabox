@@ -37,7 +37,7 @@ class TabRailTest {
 
     private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
     private fun focused(t: String) {
-        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNodeWithText(t).assertIsFocused() }.isSuccess } }.isSuccess
+        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNode(isFocused() and androidx.compose.ui.test.hasText(t)).assertIsFocused() }.isSuccess } }.isSuccess
         if (!ok) throw AssertionError("wanted $t; focused " + runCatching { rule.onNode(isFocused()).fetchSemanticsNode().config.toString().substringAfter("Text : ").take(50) }.getOrElse { "none" })
     }
 

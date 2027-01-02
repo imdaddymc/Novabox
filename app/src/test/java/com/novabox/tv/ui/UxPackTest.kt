@@ -39,7 +39,7 @@ class UxPackTest {
 
     private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
     private fun focused(t: String) {
-        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNodeWithText(t).assertIsFocused() }.isSuccess } }.isSuccess
+        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNode(isFocused() and androidx.compose.ui.test.hasText(t)).assertIsFocused() }.isSuccess } }.isSuccess
         if (!ok) throw AssertionError("wanted $t; focused " + runCatching { rule.onNode(isFocused()).fetchSemanticsNode().config.toString().substringAfter("Text : ").take(50) }.getOrElse { "none" })
     }
 
@@ -140,7 +140,7 @@ class UxPackTest {
         assertEquals('S', vm.viewOf(VodKind.MOVIE, "0").letter)
         rule.onNodeWithText("Starting with S").assertExists()
         rule.onNodeWithText("Zodiac").assertDoesNotExist()
-        rule.onNodeWithText("Speed").assertExists()
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Speed")).fetchSemanticsNodes().isNotEmpty())
         // A–Z keeps the letter.
         focused("Starting with S")                   // focus stays on the pill
         press(Key.DirectionLeft)

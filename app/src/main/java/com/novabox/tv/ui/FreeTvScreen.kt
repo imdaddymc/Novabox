@@ -74,7 +74,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(210.dp).fillMaxHeight()) {
-            SectionTitle("COUNTRY")
+            SectionTitle("Country")
             FocusSurface(onClick = { pickCountry = true }, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { f ->
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(country.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -83,7 +83,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             }
             Spacer(Modifier.height(18.dp))
             if (all.isNotEmpty()) {
-                SectionTitle("CATEGORIES")
+                SectionTitle("Categories")
                 LazyColumn(Modifier.categoryList(cf), state = cf.list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                     item { GroupItem("All channels", all.size, vm.freeGroup == null, Modifier.categoryItem(cf, 0, vm.freeGroup == null), onOpen = { entry.enter(null) }) { vm.freeGroup = null } }
                     if (hd.isNotEmpty()) item(key = HD_GROUP) { GroupItem("HD · 1080p and up", hd.size, vm.freeGroup == HD_GROUP, Modifier.categoryItem(cf, 1, vm.freeGroup == HD_GROUP), onOpen = { entry.enter(HD_GROUP) }) { vm.freeGroup = HD_GROUP } }
@@ -102,7 +102,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                 }
                 all.isEmpty() -> CenterMessage("No free channels listed for ${country.name}")
                 else -> {
-                    SectionTitle("FREE CHANNELS · ${list.size}")
+                    SectionTitle("Free channels · ${list.size}")
                     LazyColumn(Modifier.contentEntry(entry), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                         itemsIndexed(list, key = { _, c -> c.id }) { index, c ->
                             FocusSurface(
@@ -130,7 +130,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         Column(Modifier.width(330.dp).fillMaxHeight().padding(top = 26.dp)) {
             // Scrolls (2.4.1): at 1080p the panel is taller than the screen, so Refresh list and Check
             // channels now sat below its edge, and focus landing there was invisible and stuck.
-            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp))
+            Column(Modifier.fillMaxWidth().background(Palette.panel, Palette.shape)
                 .verticalScroll(rememberScrollState()).padding(22.dp)) {
                 val c = focused ?: list.firstOrNull()
                 if (c != null) {
@@ -146,7 +146,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     NovaButton("Watch", { onPlay(PlayRequest.Live(list, list.indexOf(c).coerceAtLeast(0), direct = true, all = all)) }, icon = Icons.Filled.PlayArrow, primary = true)
                     Spacer(Modifier.height(22.dp))
                 }
-                SectionTitle("ABOUT FREE TV")
+                SectionTitle("About Free TV")
                 Text(
                     "Channels that broadcasters stream free to the public, from the community list at iptv-org. " +
                         "No login needed. Some may be offline or only play in their home country.",
@@ -159,7 +159,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                         else -> "Checked " + java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(vm.freeLastCheck)) +
                             (if (vm.freeHidden > 0) " · ${vm.freeHidden} offline hidden" else " · all answering") + ". Checked again monthly."
                     },
-                    fontSize = 13.sp, color = if (vm.freeChecking != null) Palette.teal else Palette.muted,
+                    fontSize = 13.sp, color = if (vm.freeChecking != null) Palette.accent else Palette.muted,
                 )
                 Spacer(Modifier.height(14.dp))
                 NovaButton("Refresh list", { vm.loadFreeTv(force = true) }, icon = Icons.Filled.Refresh)
@@ -172,7 +172,7 @@ fun FreeTvScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
 
 @Composable
 private fun GroupItem(title: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit = {}, onSelect: () -> Unit) {
-    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = modifier.fillMaxWidth()) { f ->
+    FocusSurface(onClick = { onSelect(); onOpen() }, onFocus = onSelect, selected = selected, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = modifier.fillMaxWidth()) { f ->
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             Text(count.toString(), fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
@@ -187,7 +187,7 @@ private fun CountryDialog(current: String, onPick: (String) -> Unit, onDismiss: 
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(50); runCatching { fr.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.width(420.dp).heightIn(max = 470.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp)) {
+        Column(Modifier.width(420.dp).heightIn(max = 470.dp).background(Palette.panel, Palette.shape).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.tv.material3.Icon(Icons.Filled.Place, null)
                 Spacer(Modifier.width(10.dp))

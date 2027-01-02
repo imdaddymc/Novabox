@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.tv.material3.Icon
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,7 +68,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -152,7 +152,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                 var editing by remember { mutableStateOf(false) }
                 if (editing) Text("Edit categories", Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp, end = 10.dp),
                     fontSize = 13.sp, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                else SectionTitle("CATEGORIES", Modifier.weight(1f).padding(top = 10.dp))
+                else SectionTitle("Categories", Modifier.weight(1f).padding(top = 10.dp))
                 // ▲ from the top of the list.
                 if (all.isNotEmpty()) RoundButton(Icons.Filled.Tune, "Edit categories", Modifier.padding(end = 4.dp).onFocusChanged { editing = it.isFocused }) {
                     vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.of(kind)))
@@ -166,7 +166,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = AppViewModel.SEARCH; typing = true },
                         onFocus = { vm.selectedCategory[kind] = AppViewModel.SEARCH },
-                        selected = cat == AppViewModel.SEARCH, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == AppViewModel.SEARCH),
+                        selected = cat == AppViewModel.SEARCH, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, 0, cat == AppViewModel.SEARCH),
                     ) { _ ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
@@ -179,11 +179,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = CONTINUE; entry.enter(CONTINUE) },
                         onFocus = { vm.selectedCategory[kind] = CONTINUE },
-                        selected = cat == CONTINUE, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j, cat == CONTINUE),
+                        selected = cat == CONTINUE, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j, cat == CONTINUE),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue watching", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("${resume.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.teal)
+                            Text("${resume.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.accent)
                         }
                     }
                 }
@@ -191,11 +191,11 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = WATCHLIST; entry.enter(WATCHLIST) },
                         onFocus = { vm.selectedCategory[kind] = WATCHLIST },
-                        selected = cat == WATCHLIST, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j + if (showContinue) 1 else 0, cat == WATCHLIST),
+                        selected = cat == WATCHLIST, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, j + if (showContinue) 1 else 0, cat == WATCHLIST),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Watchlist", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.teal)
+                            Text("${watchlist.size}", fontSize = 12.sp, color = if (f) Palette.onFocusMuted else Palette.accent)
                         }
                     }
                 }
@@ -203,12 +203,12 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = NEW_EPISODES; entry.enter(NEW_EPISODES) },
                         onFocus = { vm.selectedCategory[kind] = NEW_EPISODES },
-                        selected = cat == NEW_EPISODES, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, newAt, cat == NEW_EPISODES),
+                        selected = cat == NEW_EPISODES, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, newAt, cat == NEW_EPISODES),
                     ) { f ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("New episodes", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            if (fresh.isNotEmpty()) Box(Modifier.background(if (f) Palette.bg else Palette.heart, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                Text("${fresh.sumOf { it.second }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            if (fresh.isNotEmpty()) Box(Modifier.background(if (f) Palette.bg else Palette.heart, Palette.buttonShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("${fresh.sumOf { it.second }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (f) Palette.text else if (Palette.scheme.dark) Color(0xFF1A0A0D) else Color.White)
                             }
                         }
                     }
@@ -218,7 +218,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = AppViewModel.ADDED; entry.enter(AppViewModel.ADDED) },
                         onFocus = { vm.selectedCategory[kind] = AppViewModel.ADDED },
-                        selected = cat == AppViewModel.ADDED, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, addedAt, cat == AppViewModel.ADDED),
+                        selected = cat == AppViewModel.ADDED, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, addedAt, cat == AppViewModel.ADDED),
                     ) { _ ->
                         Text("Recently added", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), fontWeight = FontWeight.SemiBold)
                     }
@@ -227,7 +227,7 @@ fun VodScreen(vm: AppViewModel, kind: VodKind, onPlay: (PlayRequest) -> Unit) {
                     FocusSurface(
                         onClick = { vm.selectedCategory[kind] = g.id; entry.enter(g.id) },
                         onFocus = { vm.selectedCategory[kind] = g.id },
-                        selected = g.id == cat, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, pre + i, g.id == cat),
+                        selected = g.id == cat, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent, modifier = Modifier.fillMaxWidth().categoryItem(cf, pre + i, g.id == cat),
                     ) { _ ->
                         Text(g.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
                     }
@@ -431,6 +431,7 @@ private fun NewEpisodesGrid(vm: AppViewModel, shows: List<Pair<VodItem, Int>>) {
     var at by place::lastOpened
     var removing by remember { mutableStateOf(false) }
     Column {
+        shows[at.coerceIn(0, shows.lastIndex)].first.let { PosterInfo(it.name, vodFacts(it), it.description) }
         Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             RemoveModeButton(removing, { removing = !removing })
             Spacer(Modifier.width(16.dp))
@@ -440,8 +441,8 @@ private fun NewEpisodesGrid(vm: AppViewModel, shows: List<Pair<VodItem, Int>>) {
             modifier = Modifier.gridSpot(spot, grid) { at.coerceIn(0, shows.lastIndex) },
             state = grid,
             columns = GridCells.Fixed(5),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(8.dp),
         ) {
             itemsIndexed(shows, key = { _, p -> p.first.id }) { index, (show, n) ->
@@ -505,6 +506,7 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
     val shown = remember(items, letter) { applyView(items, VodView(letter = letter)) }
     val gridReq = remember { FocusRequester() }
     Column(Modifier.enterPosters(gridReq) { shown.isNotEmpty() }) {
+        shown.getOrNull(place.lastOpened.coerceIn(0, shown.lastIndex.coerceAtLeast(0)))?.let { PosterInfo(it.name, vodFacts(it), it.description) }
         CategoryFilterBar(
             az = az, onSort = onSort, letter = letter, onLetter = onLetter,
             letters = items.map { letterOf(it.name) }.distinct().sorted(),
@@ -520,8 +522,8 @@ private fun WatchlistGrid(vm: AppViewModel, kind: VodKind, items: List<VodItem>,
             modifier = Modifier.focusRequester(gridReq).gridSpot(spot, place.grid) { place.lastOpened.coerceAtMost(shown.lastIndex) },
             columns = GridCells.Fixed(5),
             state = place.grid,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(8.dp),
         ) {
             itemsIndexed(shown, key = { _, it -> "${it.kind}-${it.id}" }) { index, item ->
@@ -682,6 +684,9 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
     LaunchedEffect(kind) { if (vm.restoreFocus) { vm.restoreFocus = false; spot.focus(grid, at.coerceIn(0, entries.lastIndex)) } }
     Column {
     var removing by remember { mutableStateOf(false) }
+    entries[at.coerceIn(0, entries.lastIndex)].let { e ->
+        PosterInfo(e.title, listOf(e.subtitle, timeLeft(e)) + e.item?.let { listOf(it.year) }.orEmpty(), e.item?.description.orEmpty())
+    }
     Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         RemoveModeButton(removing, { removing = !removing })
         Spacer(Modifier.width(16.dp))
@@ -691,8 +696,8 @@ private fun ContinueGrid(vm: AppViewModel, kind: VodKind, entries: List<WatchEnt
         modifier = Modifier.gridSpot(spot, grid) { at.coerceIn(0, entries.lastIndex) },
         state = grid,
         columns = GridCells.Fixed(5),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(8.dp),
     ) {
         itemsIndexed(entries, key = { _, e -> e.key }) { index, e ->
@@ -726,6 +731,12 @@ internal fun applyView(items: List<VodItem>, view: VodView): List<VodItem> =
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun Modifier.enterPosters(grid: FocusRequester, otherwise: () -> FocusRequester = { FocusRequester.Default }, hasPosters: () -> Boolean): Modifier =
     this.focusProperties { enter = { if (hasPosters()) grid else otherwise() } }.focusGroup()
+
+/** The details of the poster you're on, read here so moving along the posters redraws only this. */
+@Composable
+private fun FocusedTitle(list: VodList) {
+    list.items.getOrNull(list.lastOpened.coerceIn(0, list.items.lastIndex.coerceAtLeast(0)))?.let { PosterInfo(it.name, vodFacts(it), it.description) }
+}
 
 @Composable
 private fun VodGrid(
@@ -775,7 +786,7 @@ private fun VodGrid(
     }
     Column(Modifier.enterPosters(gridReq, { if (list.error != null) retryReq else FocusRequester.Default }) { shown.isNotEmpty() }) {
         if (searching) Row(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FocusSurface(onClick = onType, modifier = Modifier.weight(1f).focusRequester(searchBox), shape = RoundedCornerShape(50), focusedScale = 1.02f) { f ->
+            FocusSurface(onClick = onType, modifier = Modifier.weight(1f).focusRequester(searchBox), shape = Palette.buttonShape, focusedScale = 1.02f) { f ->
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
@@ -789,6 +800,8 @@ private fun VodGrid(
             VoiceSearchButton(vm, if (kind == VodKind.MOVIE) "Say a film" else "Say a show") { vm.searchSection(kind, it, now = true); onResults(true) }
             Spacer(Modifier.width(8.dp))
         }
+        // While a search is being typed its results come and go; the details wait for the first of them.
+        if (shown.isNotEmpty()) FocusedTitle(list)
         if (filtered) CategoryFilterBar(
             az = view.az, onSort = { vm.setView(kind, cat, view.copy(az = it)) },
             letter = view.letter, onLetter = { vm.setView(kind, cat, view.copy(letter = it)) },
@@ -818,8 +831,8 @@ private fun VodGrid(
             modifier = Modifier.focusRequester(gridReq).gridSpot(spot, state) { list.lastOpened.coerceAtMost(shown.lastIndex) },
             columns = GridCells.Fixed(5),
             state = state,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(8.dp),
         ) {
             itemsIndexed(shown, key = { i, it -> "${it.id}-$i" }) { index, item ->
@@ -924,40 +937,38 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     LaunchedEffect(item.id) { if (item.kind == VodKind.SERIES) online = runCatching { EpisodeInfo.online(item) }.getOrDefault(emptyMap()) }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
-        if (item.poster.isNotBlank()) {
-            AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.18f)
-        }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Palette.bg, Palette.bg.copy(alpha = 0.85f), Color.Transparent))))
-        Row(Modifier.fillMaxSize().padding(56.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-            Box(Modifier.width(280.dp).clip(RoundedCornerShape(22.dp)).background(posterBrush(item.name)).aspectPoster(), contentAlignment = Alignment.Center) {
-                Text(item.name.take(1), fontSize = 64.sp, color = Color(0x99FFFFFF), fontWeight = FontWeight.ExtraBold)
-                if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-            LazyColumn(Modifier.weight(1f), state = pageList, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val series = item.kind == VodKind.SERIES
+        val pageScope = rememberCoroutineScope()
+        // The title and buttons on top, then the seasons and episodes across the whole page (2.15). It scrolls only
+        // as far as it has to, and back on the buttons the title is always in view.
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowEdgeMargin()) {
+        LazyColumn(Modifier.fillMaxSize(), state = pageList, contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
-                    // Kept short so the title, info and buttons always fit on screen together.
-                    Text(item.name, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) pageScope.launch { androidx.compose.runtime.withFrameNanos { }; pageList.animateScrollToItem(0) } },
+                    horizontalArrangement = Arrangement.spacedBy(if (series) 28.dp else 40.dp),
+                ) {
+                Box(Modifier.width(if (series) 150.dp else 270.dp).clip(Palette.posterShape).background(Palette.raised).aspectPoster(), contentAlignment = Alignment.Center) {
+                    Text(item.name.take(1), fontSize = 64.sp, color = Palette.muted, fontWeight = FontWeight.Bold)
+                    if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
-                item {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (series) 9.dp else 14.dp)) {
+                    // Kept short so the title, info and buttons always fit on screen together.
+                    Text(item.name, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, maxLines = if (series) 1 else 2, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(item.year, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "IMDb $it" } ?: "", item.duration,
                             item.genres.let { g -> if (g.length > 40) g.take(38).substringBeforeLast(',') + "…" else g })
                             .filter { it.isNotBlank() }.forEach { Chip(it) }
                         if (film?.watched == true) Chip("✓ Watched")
                     }
-                }
-                if (item.description.isNotBlank()) item {
-                    Text(item.description, fontSize = 16.sp, color = Palette.text.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.85f))
-                }
-                if (item.director.isNotBlank() || item.actors.isNotBlank()) item {
+                    if (item.description.isNotBlank()) Text(item.description, fontSize = 15.sp, lineHeight = 21.sp, color = Palette.text.copy(alpha = 0.88f), maxLines = if (series) 3 else 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 640.dp))
+                    if (item.director.isNotBlank() || item.actors.isNotBlank())
                     Column {
                         if (item.director.isNotBlank()) Text("Director: ${item.director}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (item.actors.isNotBlank()) Text("Cast: ${item.actors}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }
-                item {
                     // Scrolls sideways when Resume + Start over + watchlist + favourite + Back don't fit.
-                    Row(horizontalArrangement = RowGap, modifier = Modifier.padding(top = 8.dp).offset(x = (-14).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                    Row(horizontalArrangement = RowGap, modifier = Modifier.offset(x = (-14).dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
                         // Room on the right for the name under the last icon.
                         .padding(start = 14.dp, end = 60.dp, top = 6.dp, bottom = 6.dp)) {
                         if (item.kind == VodKind.MOVIE) {
@@ -979,7 +990,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                 vm.showToast(if (added) "Added to your watchlist" else "Removed from your watchlist")
                             },
                             if (item.kind == VodKind.SERIES && next == null) Modifier.focusRequester(playFocus) else Modifier,
-                            icon = if (onList) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, tint = if (onList) Palette.teal else null,
+                            icon = if (onList) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, tint = if (onList) Palette.accent else null,
                             description = if (onList) "On watchlist" else "Add to watchlist",
                             name = if (onList) "Remove from watchlist" else "Add to watchlist",
                             nameAt = if (item.kind == VodKind.SERIES && next == null) 0f else 0.5f,
@@ -1000,9 +1011,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             AppGraph.watch.dismiss(partway.key); vm.showToast("Removed from Continue watching")
                         }, icon = Icons.Filled.Close)
                     }
-                }
-                if (item.kind == VodKind.SERIES) {
-                    item {
+                    if (series && (vm.seasonsLoading || vm.seasons.isEmpty()))
                         when {
                             vm.seasonsLoading -> Text("Loading episodes…", color = Palette.muted)
                             vm.seasons.isEmpty() && vm.seasonsFailed -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1012,10 +1021,13 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                             }
                             vm.seasons.isEmpty() -> Text("No episodes found", color = Palette.muted)
                         }
-                    }
+                }
+                }
+                }
+                if (series) {
                     if (vm.seasons.size > 1) item {
                         Column {
-                            SectionTitle("SEASONS")
+                            SectionTitle("Seasons")
                             val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState()
                             val order = remember(vm.seasons, latestFirst) { vm.seasons.indices.toList().let { if (latestFirst) it.reversed() else it } }
                             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1048,12 +1060,12 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                     // How much of the season is watched (2.3): "8/16", or ✓ when all of it is.
                                     val seen = s.episodes.count { ep -> watch[WatchEntry.episodeKey(item, s, ep)]?.watched == true }
                                     FocusSurface(onClick = { pickedSeason = i }, onFocus = { pickedSeason = i }, selected = i == seasonIdx,
-                                        modifier = if (i == seasonIdx) Modifier.focusRequester(selectedPill) else Modifier, shape = RoundedCornerShape(50)) { f ->
+                                        modifier = if (i == seasonIdx) Modifier.focusRequester(selectedPill) else Modifier, shape = Palette.buttonShape) { f ->
                                         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(s.name, fontSize = 15.sp)
                                             if (seen > 0 && s.episodes.isNotEmpty()) Text(
                                                 if (seen >= s.episodes.size) "  ✓" else "  $seen/${s.episodes.size}",
-                                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (f) Palette.onFocusMuted else Palette.teal,
+                                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (f) Palette.onFocusMuted else Palette.accent,
                                             )
                                         }
                                     }
@@ -1064,7 +1076,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                     vm.seasons.getOrNull(seasonIdx)?.let { season ->
                         item {
                             Column {
-                                SectionTitle("EPISODES")
+                                SectionTitle("Episodes")
                                 // Long seasons open where you left off, or at the newest episode for long daily
                                 // shows, instead of making you scroll from episode 1.
                                 val jumpEp = targetEp?.takeIf { it in season.episodes }
@@ -1140,7 +1152,7 @@ internal fun episodeMark(item: VodItem, season: Season, ep: Int, withItem: Boole
 /** Flips the season order on a show's page (2.6.3): "Latest first" or "First season first". OK toggles. */
 @Composable
 internal fun SeasonOrderButton(latestFirst: Boolean, onToggle: () -> Unit) {
-    FocusSurface(onClick = onToggle, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f) { _ ->
+    FocusSurface(onClick = onToggle, shape = Palette.buttonShape, container = Color.Transparent, focusedScale = 1.05f) { _ ->
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.SwapVert, null, Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
@@ -1204,7 +1216,7 @@ private fun EpisodeNumber(ep: Int, w: WatchEntry?, length: String?, focused: Boo
         Text(
             when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> "EP" },
             fontSize = 11.sp, fontWeight = if (w != null) FontWeight.Bold else FontWeight.Normal,
-            color = if (focused) Palette.onFocusMuted else if (w?.watched == true || w?.inProgress == true) Palette.teal else Palette.muted,
+            color = if (focused) Palette.onFocusMuted else if (w?.watched == true || w?.inProgress == true) Palette.accent else Palette.muted,
         )
         Text("$ep", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         length?.let { Text(it, fontSize = 12.sp, color = if (focused) Palette.onFocusMuted else Palette.muted, maxLines = 1) }
@@ -1222,17 +1234,17 @@ private fun EpisodePicture(ep: Int, pictures: List<String>, show: String, w: Wat
     Column(Modifier.width(160.dp)) {
         var failed by remember(pictures) { mutableIntStateOf(0) }
         val picture = pictures.getOrNull(failed)
-        Box(Modifier.fillMaxWidth().height(90.dp).background(posterBrush(show)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(90.dp).background(Palette.raised), contentAlignment = Alignment.Center) {
             var loaded by remember(picture) { mutableStateOf(false) }
-            if (!loaded) Text("$ep", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0x99FFFFFF))
+            if (!loaded) Text("$ep", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Palette.muted)
             if (picture != null) AsyncImage(
                 picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 onSuccess = { loaded = true }, onError = { failed++ },
             )
             val mark = when { w?.watched == true -> "✓ WATCHED"; w?.inProgress == true -> "RESUME"; else -> null }
             if (mark != null) Text(
-                mark, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.teal,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC0A0E18)).padding(horizontal = 6.dp, vertical = 2.dp),
+                mark, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.onLive,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Palette.live).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         EpisodeBar(w)
@@ -1264,8 +1276,8 @@ private fun rowEdgeMargin(): androidx.compose.foundation.gestures.BringIntoViewS
 @Composable
 private fun EpisodeBar(w: WatchEntry?) {
     Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(Palette.teal))
-        else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.teal.copy(alpha = 0.45f)))
+        if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(Palette.accent))
+        else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.accent.copy(alpha = 0.45f)))
     }
 }
 

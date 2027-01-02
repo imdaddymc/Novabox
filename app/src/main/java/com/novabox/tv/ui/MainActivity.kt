@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
         }
         AppGraph.init(this)
         vm.start()
+        // Until the first frame is drawn, the window itself is what shows.
+        window.decorView.setBackgroundColor(Schemes.of(AppGraph.settings.scheme.value).bg.toArgb())
         setContent {
             NovaTheme {
                 ScreenBackground {
@@ -185,7 +188,7 @@ private fun ErrorScreen(vm: AppViewModel, message: String) {
         // Providers authorize one MAC address; show it big so it can be read out or compared.
         vm.activeProfile?.let { p ->
             Spacer(Modifier.height(14.dp))
-            Text("MAC address sent:  ${p.mac.uppercase()}", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.teal)
+            Text("MAC address sent:  ${p.mac.uppercase()}", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
             Text("Your provider must have this exact MAC registered. To use the MAC from another app or box, choose Edit profile.",
                 color = Palette.muted, fontSize = 14.sp)
         }
@@ -213,8 +216,8 @@ private fun Toast(vm: AppViewModel) {
     LaunchedEffect(msg) { delay(2500); vm.toast = null }
     Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.BottomCenter) {
         Text(
-            msg, color = Color.White, fontSize = 16.sp,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xE0222C45)).padding(horizontal = 24.dp, vertical = 12.dp),
+            msg, color = Palette.text, fontSize = 16.sp,
+            modifier = Modifier.clip(Palette.buttonShape).background(Palette.raised).padding(horizontal = 24.dp, vertical = 12.dp),
         )
     }
 }

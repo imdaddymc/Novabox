@@ -74,7 +74,7 @@ fun PlaybackLogScreen() {
             if (!address.isNullOrEmpty()) {
                 Text("To read or save the full log, type this into the browser of a phone or computer on the same Wi-Fi:", fontSize = 14.sp, color = Palette.muted)
                 Spacer(Modifier.height(8.dp))
-                Text("http://$address", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.teal)
+                Text("http://$address", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
                 Spacer(Modifier.height(8.dp))
                 Text("It works while this screen is open. Stream links, your MAC address and passwords are left out.", fontSize = 13.sp, color = Palette.muted)
             } else if (address != null) Text("Connect the TV to your network to read the full log on a phone or computer.", fontSize = 14.sp, color = Palette.muted)
@@ -91,13 +91,13 @@ fun PlaybackLogScreen() {
 @Composable
 private fun LogRow(e: LogEntry) {
     val colour = when (e.kind) {
-        LogKind.STALL, LogKind.CAUSE, LogKind.WIFI -> Palette.gold
+        LogKind.STALL, LogKind.CAUSE, LogKind.WIFI -> Palette.live
         LogKind.ERROR -> Palette.danger
-        LogKind.READY, LogKind.RESUME, LogKind.END -> Palette.teal
+        LogKind.READY, LogKind.RESUME, LogKind.END -> Palette.accent
         else -> Palette.accent
     }
     // Rows take focus so the remote can scroll through them; OK does nothing.
-    FocusSurface({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), focusedScale = 1.01f, container = Palette.bg2) { focused ->
+    FocusSurface({}, Modifier.fillMaxWidth(), shape = Palette.shape, focusedScale = 1.01f, container = Palette.panel) { focused ->
         Column(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) {
             Text("${SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(Date(e.at))}  ·  ${e.kind.label}", fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 color = if (focused) Palette.onFocusMuted else colour)

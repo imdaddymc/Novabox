@@ -54,8 +54,8 @@ object FitScreen {
 /** The corner hint: "OK: fit to screen" (or, when already fitted, "OK: original shape"). */
 @Composable
 internal fun FitOffer(fitted: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.background(Color(0xE6111641), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.AspectRatio, null, Modifier.padding(end = 10.dp), tint = Palette.gold)
+    Row(modifier.background(Palette.panel, Palette.buttonShape).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.AspectRatio, null, Modifier.padding(end = 10.dp), tint = Palette.live)
         Text(
             if (fitted) "Stretched to fill your screen  ·  OK: original shape" else "This channel doesn't fill your screen  ·  OK: fit to screen",
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
@@ -73,7 +73,7 @@ internal fun FitConfirm(onKeep: () -> Unit, onUndo: () -> Unit, modifier: Modifi
         while (left > 0) { kotlinx.coroutines.delay(1000); left-- }
         onKeep()
     }
-    Column(modifier.width(460.dp).background(Color(0xF0111641), RoundedCornerShape(22.dp)).padding(24.dp)) {
+    Column(modifier.width(460.dp).background(Palette.panel, Palette.shape).padding(24.dp)) {
         Text("Keep this picture shape?", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
         Text("Keeping it in $left s", fontSize = 14.sp, color = Palette.muted)
         Spacer(Modifier.height(16.dp))

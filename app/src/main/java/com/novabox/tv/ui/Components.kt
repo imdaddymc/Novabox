@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,11 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +38,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -53,61 +54,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import androidx.tv.material3.darkColorScheme
 import coil.compose.AsyncImage
-
-object Palette {
-    // "Night sky" (1.10.0): deep indigo with blue/violet light, the gold of the Lodestar star as a highlight.
-    val bg = Color(0xFF070A1E)
-    val bg2 = Color(0xFF11163A)
-    val card = Color(0xFF1A2052)
-    val cardFocused = Color(0xFFF3F5FF)
-    val accent = Color(0xFF6B7CFF)
-    val violet = Color(0xFF8E5CF7)
-    val magenta = Color(0xFFD5479B)
-    val teal = Color(0xFF3DDCCA)
-    val gold = Color(0xFFFFC857)
-    /** Favourites are hearts everywhere (matching the Favourites tab); stars are only for ratings. */
-    val heart = Color(0xFFFF5C7A)
-    val text = Color(0xFFEDEFFF)
-    val muted = Color(0xFF99A1CC)
-    val danger = Color(0xFFFF6B6B)
-    /** Text on a focused (light) surface: secondary lines. */
-    val onFocusMuted = Color(0xFF414A78)
-    /** The highlighted pill: the chosen category, the tab you're on. */
-    val pill = Brush.horizontalGradient(listOf(Color(0xFF4F6BFF), Color(0xFF7A5CFA)))
-    /** A soft panel, a little lighter than the background. */
-    val glass = Color(0xCC141A44)
-}
-
-@Composable
-fun NovaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Palette.accent,
-            onPrimary = Color.White,
-            secondary = Palette.teal,
-            background = Palette.bg,
-            surface = Palette.bg2,
-            onSurface = Palette.text,
-            onBackground = Palette.text,
-        )
-    ) {
-        androidx.compose.material3.MaterialTheme(
-            colorScheme = androidx.compose.material3.darkColorScheme(
-                primary = Palette.accent, surface = Palette.bg2, background = Palette.bg,
-                onSurface = Palette.text, onBackground = Palette.text,
-            )
-        ) {
-            CompositionLocalProvider(LocalContentColor provides Palette.text) { content() }
-        }
-    }
-}
-
-val Shape12 = RoundedCornerShape(16.dp)
 
 /**
  * The basic focusable building block. Everything in the app is reachable with
@@ -118,15 +67,19 @@ fun FocusSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    shape: RoundedCornerShape = Shape12,
+    shape: RoundedCornerShape = Palette.shape,
     focusedScale: Float = 1.04f,
     onFocus: (() -> Unit)? = null,
-    container: Color = Palette.card,
+    container: Color = Palette.raised,
     /** Holding OK. */
     onLongClick: (() -> Unit)? = null,
+    /** False for cards that show their own highlight (the ring round a poster). */
+    filled: Boolean = true,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val bar = selected && Palette.scheme.bar
+    val barColour = Palette.accent
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -137,18 +90,26 @@ fun FocusSurface(
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Palette.accent.copy(alpha = 0.55f) else container,
+            containerColor = if (selected) Palette.selected else container,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.cardFocused,
-            focusedContentColor = Color(0xFF0A0E18),
-            pressedContainerColor = Palette.accent,
+            focusedContainerColor = if (filled) Palette.focus else Color.Transparent,
+            focusedContentColor = if (filled) Palette.onFocus else Palette.text,
+            pressedContainerColor = if (filled) Palette.focus else Color.Transparent,
+            pressedContentColor = if (filled) Palette.onFocus else Palette.text,
         ),
         border = ClickableSurfaceDefaults.border(
-            border = if (selected) Border(BorderStroke(1.dp, Color(0xFFB7C1FF).copy(alpha = 0.6f)), shape = shape) else Border.None,
-            focusedBorder = Border(BorderStroke(2.dp, Palette.gold), shape = shape),
+            // A chosen button among others that are filled too needs more than a slightly different colour.
+            border = if (selected && !bar && container != Color.Transparent) Border(BorderStroke(1.5.dp, Palette.muted), shape = shape) else Border.None,
+            focusedBorder = if (filled) Border(BorderStroke(2.dp, Palette.focus), shape = shape) else Border.None,
         ),
     ) {
         content(focused)
+        if (bar && !focused) Box(Modifier.matchParentSize().drawBehind {
+            // Down the left of a list row, along the bottom of a button.
+            val w = 3.dp.toPx()
+            if (size.width > size.height * 4.4f) drawRect(barColour, size = androidx.compose.ui.geometry.Size(w, size.height))
+            else drawRect(barColour, androidx.compose.ui.geometry.Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))
+        })
     }
 }
 
@@ -185,8 +146,8 @@ fun NovaButton(
     FocusSurface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(50),
-        container = if (primary) Palette.accent else Palette.card,
+        shape = Palette.buttonShape,
+        container = if (primary) Palette.selected else Palette.raised,
         focusedScale = 1.08f,
     ) { focused ->
         Row(
@@ -207,14 +168,14 @@ fun NovaButton(
 fun SectionTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text, modifier = modifier.padding(bottom = 10.dp), maxLines = maxLines, softWrap = maxLines == Int.MAX_VALUE,
-        color = Color(0xFFAEB6FF), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp,
+        color = Palette.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
     )
 }
 
 @Composable
 fun Logo(url: String, name: String, size: Dp, modifier: Modifier = Modifier, tile: Boolean = true) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(10.dp)).then(if (tile) Modifier.background(Brush.linearGradient(listOf(Color(0xFF2C3780), Color(0xFF1C2259)))) else Modifier),
+        modifier.size(size).clip(RoundedCornerShape(10.dp)).then(if (tile) Modifier.background(Palette.raised) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         // The portal's logo first; if it has none or it doesn't load, one found by the channel's name.
@@ -253,58 +214,69 @@ fun PosterCard(
     /** Remove mode (2.3): a ✕ on the poster, and OK removes it. */
     removing: Boolean = false,
 ) {
-    FocusSurface(onClick = onClick, modifier = modifier, focusedScale = 1.07f, onFocus = onFocus, onLongClick = onLongClick) { focused ->
+    // The highlight is a ring round the artwork, with its room always kept so nothing moves (2.15).
+    val art = Palette.posterShape
+    val ring = RoundedCornerShape(Palette.scheme.posterCorner + 4.dp)
+    FocusSurface(onClick = onClick, modifier = modifier, shape = ring, focusedScale = 1.05f, onFocus = onFocus, onLongClick = onLongClick, container = Color.Transparent, filled = false) { focused ->
         Column {
             Box(
-                Modifier.fillMaxWidth().aspectPoster().background(posterBrush(title)),
+                Modifier.then(if (focused) Modifier.border(3.dp, Palette.focus, ring) else Modifier).padding(5.dp)
+                    .fillMaxWidth().aspectPoster().clip(art).background(Palette.raised),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(title.take(1).uppercase(), fontSize = 42.sp, color = Color(0x99FFFFFF), fontWeight = FontWeight.ExtraBold)
+                Text(title.take(1).uppercase(), fontSize = 42.sp, color = Palette.muted, fontWeight = FontWeight.Bold)
                 if (poster.isNotBlank()) {
                     AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
                 if (onWatchlist || favorite) {
                     Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (favorite) Box(Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) { FavMark(true, 16.dp) }
-                        if (onWatchlist) Box(Modifier.background(Color(0x99000000), RoundedCornerShape(50)).padding(5.dp)) {
-                            Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Palette.teal)
+                        if (favorite) Box(Modifier.background(Color(0xB3000000), CircleShape).padding(5.dp)) { FavMark(true, 16.dp, tint = Color(0xFFFF6B81)) }
+                        if (onWatchlist) Box(Modifier.background(Color(0xB3000000), CircleShape).padding(5.dp)) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, "On watchlist", Modifier.size(16.dp), tint = Color.White)
                         }
                     }
                 }
                 if (removing) {
                     Box(Modifier.fillMaxSize().background(Color(if (focused) 0x66000000 else 0x33000000)))
-                    Box(Modifier.align(Alignment.Center).size(56.dp).background(if (focused) Palette.heart else Color(0xCC000000), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.align(Alignment.Center).size(56.dp).background(if (focused) Palette.heart else Color(0xCC000000), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Close, "Remove", Modifier.size(30.dp), tint = Color.White)
                     }
                 }
                 if (progress != null) {
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp).background(Color(0x99000000))) {
-                        Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(5.dp).background(Palette.teal))
+                        Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(5.dp).background(Palette.accent))
                     }
                 }
             }
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(
-                    subtitle.ifBlank { " " }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-                    color = if (focused) Palette.onFocusMuted else Palette.muted,
-                )
+            Column(Modifier.padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)) {
+                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp,
+                    color = if (focused) Palette.text else Palette.text.copy(alpha = 0.88f))
+                if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 15.sp, color = Palette.muted)
             }
         }
     }
 }
 
-fun Modifier.aspectPoster() = this.aspectRatio(2f / 3f)
-
-/** Behind a poster (and instead of one that hasn't loaded): a night-sky colour picked by title. */
-fun posterBrush(title: String): Brush {
-    val pairs = listOf(
-        Color(0xFF3D4FE0) to Color(0xFF1B1F5C), Color(0xFF6A3FD6) to Color(0xFF221A5E),
-        Color(0xFFB03F93) to Color(0xFF2A1A5A), Color(0xFF2E6BD9) to Color(0xFF15204F),
-    )
-    val (a, b) = pairs[Math.floorMod(title.hashCode(), pairs.size)]
-    return Brush.linearGradient(listOf(a, b))
+/**
+ * Above a grid of posters (2.15): the title you're on in full, its year, length and rating, and the start of its
+ * plot. Always the same height, so the posters stay put while you move along them.
+ */
+@Composable
+fun PosterInfo(title: String, facts: List<String>, plot: String, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("posterInfo").fillMaxWidth().height(96.dp).padding(start = 12.dp, end = 12.dp)) {
+        Text(title, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(facts.filter { it.isNotBlank() }.joinToString("  ·  "), fontSize = 13.sp, lineHeight = 19.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (plot.isNotBlank()) Text(plot, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp).widthIn(max = 640.dp))
+    }
 }
+
+/** Year, rating, length and kinds of a title, for a line of text. */
+internal fun vodFacts(item: com.novabox.tv.data.VodItem): List<String> = listOf(
+    item.year, item.duration, item.rating.takeIf { it.isNotBlank() && it.toDoubleOrNull() != 0.0 }?.let { "★ $it" }.orEmpty(),
+    item.genres.let { g -> if (g.length > 40) g.take(38).substringBeforeLast(',') + "…" else g },
+).filter { it.isNotBlank() }
+
+fun Modifier.aspectPoster() = this.aspectRatio(2f / 3f)
 
 @Composable
 fun CenterMessage(text: String, modifier: Modifier = Modifier) {
@@ -315,26 +287,14 @@ fun CenterMessage(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ScreenBackground(content: @Composable BoxScope.() -> Unit) {
-    // A night sky: deep indigo, with blue light from the top right and violet from the bottom left.
-    // Plain gradients, drawn once per frame without blur, so it costs a weak TV GPU next to nothing.
-    Box(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B1030), Palette.bg, Color(0xFF080A1C))))
-            .drawBehind {
-                drawRect(Brush.radialGradient(listOf(Color(0x553D5BFF), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.82f, -size.height * 0.05f), radius = size.width * 0.55f))
-                drawRect(Brush.radialGradient(listOf(Color(0x337A3CF0), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.05f, size.height * 1.05f), radius = size.width * 0.45f))
-            },
-        content = content,
-    )
+    Box(Modifier.fillMaxSize().background(Palette.bg), content = content)
 }
 
 @Composable
 fun Chip(text: String, modifier: Modifier = Modifier) {
     Text(
         text, fontSize = 13.sp, color = Palette.text,
-        modifier = modifier.clip(RoundedCornerShape(50)).background(Color(0x406B7CFF)).padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.clip(Palette.buttonShape).background(Palette.raised).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
 
@@ -381,8 +341,8 @@ fun SortPills(az: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Mod
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Sort", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(end = 4.dp))
         listOf(false to "Recently added", true to "A–Z").forEach { (value, label) ->
-            FocusSurface(onClick = { onChange(value) }, selected = az == value, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f) { _ ->
-                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            FocusSurface(onClick = { onChange(value) }, selected = az == value, shape = Palette.buttonShape, container = Color.Transparent, focusedScale = 1.05f) { _ ->
+                Text(label, fontSize = 14.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
     }
@@ -392,7 +352,7 @@ fun SortPills(az: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Mod
 /** "Remove titles" / "Done" (2.3): the visible way to take titles off a list, besides holding OK. */
 @Composable
 fun RemoveModeButton(on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    FocusSurface(onClick = onToggle, selected = on, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
+    FocusSurface(onClick = onToggle, selected = on, shape = Palette.buttonShape, container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (on) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
@@ -419,11 +379,11 @@ fun LetterDialog(letters: List<Char>, onPick: (Char?) -> Unit, onDismiss: () -> 
         // As the app's other dialogs: a moment for the dialog's window to take focus, then the picked letter.
         androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
         val start = selected?.takeIf { it in letters }
-        Column(Modifier.testTag("letters").background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp).width(560.dp)) {
+        Column(Modifier.testTag("letters").background(Palette.panel, Palette.shape).padding(24.dp).width(560.dp)) {
             Text("Titles starting with", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             FocusSurface(
-                onClick = { onPick(null) }, selected = selected == null, shape = RoundedCornerShape(50), focusedScale = 1.05f,
+                onClick = { onPick(null) }, selected = selected == null, shape = Palette.buttonShape, focusedScale = 1.05f,
                 modifier = Modifier.padding(bottom = 12.dp).then(if (start == null) Modifier.focusRequester(first) else Modifier),
             ) { _ ->
                 Text("All titles", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
@@ -432,7 +392,7 @@ fun LetterDialog(letters: List<Char>, onPick: (Char?) -> Unit, onDismiss: () -> 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                     row.forEach { l ->
                         FocusSurface(
-                            onClick = { onPick(l) }, selected = l == selected, shape = RoundedCornerShape(50), focusedScale = 1.1f,
+                            onClick = { onPick(l) }, selected = l == selected, shape = Palette.buttonShape, focusedScale = 1.1f,
                             modifier = Modifier.size(62.dp).then(if (l == start) Modifier.focusRequester(first) else Modifier),
                         ) { _ ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("$l", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
@@ -447,7 +407,7 @@ fun LetterDialog(letters: List<Char>, onPick: (Char?) -> Unit, onDismiss: () -> 
 /** The "starts with" pill on the bar above a category's posters: "All titles" or "Starting with S". */
 @Composable
 fun LetterButton(letter: Char?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusSurface(onClick = onClick, selected = letter != null, shape = RoundedCornerShape(50), container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
+    FocusSurface(onClick = onClick, selected = letter != null, shape = Palette.buttonShape, container = Color.Transparent, focusedScale = 1.05f, modifier = modifier) { _ ->
         Text(if (letter == null) "All titles" else "Starting with $letter", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 }

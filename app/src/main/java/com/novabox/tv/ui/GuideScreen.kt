@@ -2,7 +2,6 @@ package com.novabox.tv.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,15 +132,6 @@ internal fun guideShift(cell: GuideCell, windowStart: Long, now: Long, forward: 
 /** Asks [TvGuide] to jump back to now (the sidebar's clock button); bump [count] to ask again. */
 class GuideJump { var count by mutableStateOf(0); var to by mutableLongStateOf(0L) }
 
-/**
- * Programme blocks (2.4): flat cards like the rest of Lodestar, no gradients. What's on now is a shade
- * lighter with a thin teal progress line (as on posters); what's over is dimmed.
- */
-private val BlockColors: List<Brush> = listOf(androidx.compose.ui.graphics.SolidColor(Palette.card))
-private val NowBlock = Color(0xFF232A66)
-private val PastBlock = Palette.bg2
-private val EmptyBlock = Palette.bg2
-
 /** The TV guide: one row per channel, programmes laid out on a time line. OK plays the channel. */
 @Composable
 fun TvGuide(
@@ -155,6 +145,10 @@ fun TvGuide(
     watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null,
     /** Holding OK on a channel's programme. */
     onHold: ((Channel) -> Unit)? = null,
+    /** The category shown, when its list is folded away to the left. */
+    category: String? = null,
+    /** Beside the open menu and categories: a smaller logo leaves room for the title. */
+    compact: Boolean = false,
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -209,10 +203,12 @@ fun TvGuide(
         c to GuideCell(e, e?.start ?: windowStart, e?.end ?: windowEnd)
     }
     Column(modifier.fillMaxHeight()) {
-        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry), watching, guideHeadline(vm, shown.first))
-        Box(Modifier.padding(top = 12.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(Color(0x226B7CFF)))
+        GuideHeader(shown, fmtAmPm, now, isReminded(shown.first, shown.second.entry), watching, guideHeadline(vm, shown.first), category, compact)
+        Box(Modifier.padding(top = 12.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(Palette.track))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val nameW = 112.dp
+            // Beside the open categories there is only room for the logos.
+            val wide = maxWidth > 560.dp
+            val nameW = if (wide) 190.dp else 112.dp
             val gap = 8.dp
             val lineW = maxWidth - nameW - gap
             fun x(t: Long): Dp = lineW * ((t - windowStart).toFloat() / GUIDE_SPAN)
@@ -221,7 +217,7 @@ fun TvGuide(
                 Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                     FocusSurface(
                         onClick = { picking = true },
-                        shape = RoundedCornerShape(50), focusedScale = 1.04f, container = Color.Transparent,
+                        shape = Palette.buttonShape, focusedScale = 1.04f, container = Color.Transparent,
                         modifier = Modifier.width(nameW).focusRequester(dayFr).onPreviewKeyEvent { k ->
                             if (k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (k.key) {
@@ -234,23 +230,31 @@ fun TvGuide(
                     ) { f ->
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(dayName(windowStart), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-                            androidx.tv.material3.Icon(Icons.Filled.ArrowDropDown, "Pick a time", Modifier.size(20.dp), tint = if (f) Color(0xFF0A0E18) else Palette.muted)
+                            androidx.tv.material3.Icon(Icons.Filled.ArrowDropDown, "Pick a time", Modifier.size(20.dp), tint = if (f) Palette.onFocus else Palette.muted)
                         }
                     }
                     Spacer(Modifier.width(gap))
                     Box(Modifier.width(lineW).fillMaxHeight()) {
                         var t = windowStart
+                        val showsNow = now in windowStart until windowEnd
                         while (t < windowEnd) {
-                            Text(fmtAmPm.format(Date(t)), fontSize = 14.sp, color = Palette.muted,
+                            // The time now has a mark of its own; a label it would cover is left out.
+                            if (!showsNow || x(t) + 88.dp < x(now) || x(t) > x(now) + 70.dp) Text(fmtAmPm.format(Date(t)), fontSize = 14.sp, color = Palette.muted,
                                 modifier = Modifier.offset(x = x(t) + 10.dp).align(Alignment.CenterStart))
                             t += HALF_HOUR
                         }
-                        if (now in windowStart until windowEnd) {
-                            Box(Modifier.offset(x = x(now) - 5.dp).align(Alignment.BottomStart).size(10.dp).background(Palette.gold, RoundedCornerShape(50)))
-                        }
+                        if (showsNow) Text(
+                            fmtAmPm.format(Date(now)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.onLive, maxLines = 1, softWrap = false,
+                            modifier = Modifier.offset(x = (x(now) - 12.dp).coerceIn(0.dp, (lineW - 80.dp).coerceAtLeast(0.dp))).align(Alignment.CenterStart)
+                                .background(Palette.live, Palette.buttonShape).padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
                     }
                 }
                 Box(Modifier.weight(1f)) {
+                    // Now: a fine line behind the blocks, so it never runs through a title.
+                    if (now in windowStart until windowEnd) {
+                        Box(Modifier.offset(x = nameW + gap + x(now)).width(2.dp).fillMaxHeight().background(Palette.live))
+                    }
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(channels, key = { _, c -> c.id }) { index, c ->
                             // Looked at again every ten minutes, so a guide left open doesn't run out of programmes.
@@ -263,10 +267,10 @@ fun TvGuide(
                             val isFirst by remember(index) { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex == index } }
                             val entryCell = if (isFirst) cells.firstOrNull { now >= it.start && now < it.end } ?: cells.first() else null
                             Row(Modifier.height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ChannelTile(c, nameW, focusedRow = info?.first?.id == c.id)
+                                ChannelTile(c, nameW, wide, focusedRow = info?.first?.id == c.id)
                                 Spacer(Modifier.width(gap))
                                 Box(Modifier.width(lineW).fillMaxHeight()) {
-                                    cells.forEachIndexed { cellIndex, cell ->
+                                    cells.forEach { cell ->
                                         // The first cell keeps its key when the row's guide arrives,
                                         // so a focused "Loading…" cell hands focus to the programme.
                                         key(if (cell.start == windowStart) -1L else cell.start) {
@@ -274,8 +278,6 @@ fun TvGuide(
                                                 cell, entries == null, now, fmt,
                                                 Modifier.offset(x = x(cell.start)).width(x(cell.end) - x(cell.start)).fillMaxHeight()
                                                     .then(if (cell === entryCell) Modifier.focusRequester(entry) else Modifier),
-                                                colour = BlockColors[Math.floorMod(index + cellIndex, BlockColors.size)],
-                                                channelLabel = if (cellIndex == 0) c.name else null,
                                                 wantFocus = focusWant?.let { (id, t) -> id == c.id && t >= cell.start && t < cell.end } == true,
                                                 onFocused = {
                                                     focusWant = null; info = c to cell
@@ -317,10 +319,6 @@ fun TvGuide(
                             }
                         }
                     }
-                    // Now: a fine gold line through the rows (the pink part of each block shows it too).
-                    if (now in windowStart until windowEnd) {
-                        Box(Modifier.offset(x = nameW + gap + x(now)).width(1.dp).fillMaxHeight().background(Palette.gold.copy(alpha = 0.45f)))
-                    }
                 }
             }
         }
@@ -357,16 +355,16 @@ private fun TimePicker(fmt: java.text.SimpleDateFormat, onPick: (Long) -> Unit, 
     val first = floorHalfHour(n) - Math.floorMod(floorHalfHour(n), 2 * 60 * 60_000L) + 2 * 60 * 60_000L
     val times = generateSequence(first) { it + 2 * 60 * 60_000L }.takeWhile { it <= floorHalfHour(n) + GUIDE_AHEAD }.toList()
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.width(380.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(22.dp)) {
-            SectionTitle("GO TO")
+        Column(Modifier.width(380.dp).background(Palette.panel, Palette.shape).padding(22.dp)) {
+            SectionTitle("Go to")
             LazyColumn(Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                 item {
-                    FocusSurface(onClick = { onPick(n) }, shape = RoundedCornerShape(50), focusedScale = 1.03f, selected = true, modifier = Modifier.fillMaxWidth().focusRequester(fr)) {
+                    FocusSurface(onClick = { onPick(n) }, shape = Palette.buttonShape, focusedScale = 1.03f, selected = true, modifier = Modifier.fillMaxWidth().focusRequester(fr)) {
                         Text("Now", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 itemsIndexed(times) { _, t ->
-                    FocusSurface(onClick = { onPick(t) }, shape = RoundedCornerShape(50), focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) {
+                    FocusSurface(onClick = { onPick(t) }, shape = Palette.buttonShape, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) {
                         Text("${dayName(t)}  ${fmt.format(Date(t))}", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -375,17 +373,19 @@ private fun TimePicker(fmt: java.text.SimpleDateFormat, onPick: (Long) -> Unit, 
     }
 }
 
-/** The channel's logo on a tile at the start of its row. */
+/** The channel at the start of its row: logo, name and number, or (not [wide]) the logo and number alone. */
 @Composable
-private fun ChannelTile(c: Channel, width: Dp, focusedRow: Boolean) {
-    Box(
-        Modifier.width(width).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-            .background(if (focusedRow) Color(0xFF2C3577) else Palette.card),
-        contentAlignment = Alignment.Center,
-    ) {
-        Logo(c.logo, c.name, 46.dp, tile = false)
-        Text("${c.number}", fontSize = 12.sp, color = Palette.muted,
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 7.dp, top = 3.dp))
+private fun ChannelTile(c: Channel, width: Dp, wide: Boolean, focusedRow: Boolean) {
+    val tile = Modifier.width(width).fillMaxHeight().clip(Palette.shape).background(if (focusedRow) Palette.selected else Color.Transparent)
+    if (wide) Row(tile.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Logo(c.logo, c.name, 42.dp)
+        Column(Modifier.padding(start = 10.dp).weight(1f)) {
+            Text(c.name, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${c.number}", fontSize = 12.sp, lineHeight = 14.sp, color = Palette.muted)
+        }
+    } else Box(tile, contentAlignment = Alignment.Center) {
+        Logo(c.logo, c.name, 46.dp)
+        Text("${c.number}", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp))
     }
 }
 
@@ -395,8 +395,8 @@ private fun ReminderDialog(c: Channel, e: EpgEntry, fmt: java.text.SimpleDateFor
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.width(560.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
-            Text("${c.name}  ·  ${dayAndTime(e.start, fmt)}–${fmt.format(Date(e.end))}", fontSize = 14.sp, color = Palette.teal, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.width(560.dp).background(Palette.panel, Palette.shape).padding(28.dp)) {
+            Text("${c.name}  ·  ${dayAndTime(e.start, fmt)}–${fmt.format(Date(e.end))}", fontSize = 14.sp, color = Palette.accent, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(e.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (e.description.isNotBlank()) {
@@ -432,7 +432,7 @@ internal fun dayAndTime(t: Long, fmt: java.text.SimpleDateFormat): String {
 
 /** The big header: the focused channel's logo with the programme's progress, then what's on. */
 @Composable
-private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null, headline: String = "No guide information") {
+private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDateFormat, now: Long, reminded: Boolean, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>? = null, headline: String = "No guide information", category: String? = null, compact: Boolean = false) {
     val (c, cell) = info
     val e = cell.entry
     Row(Modifier.fillMaxWidth().height(118.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -440,26 +440,29 @@ private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDat
             // Still playing: the picture (with sound) stays on while you look for something else.
             NowPlayingBox(watching.first, watching.second, Modifier.width(210.dp), compact = true)
         } else Box(
-            Modifier.width(210.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp))
-                .background(Palette.card),
+            Modifier.width(if (compact) 96.dp else 210.dp).fillMaxHeight().clip(Palette.shape)
+                .background(Palette.raised),
             contentAlignment = Alignment.Center,
         ) {
-            Logo(c.logo, c.name, 76.dp, Modifier.padding(bottom = 10.dp), tile = false)
+            Logo(c.logo, c.name, if (compact) 64.dp else 76.dp, Modifier.padding(bottom = 10.dp), tile = false)
             if (e != null && e.isLive(now)) {
-                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 12.dp).fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.02f, 1f)).height(4.dp).background(Palette.teal, RoundedCornerShape(2.dp)))
+                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 12.dp).fillMaxWidth().height(4.dp).background(Palette.track, RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.02f, 1f)).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
                 }
             }
         }
-        Spacer(Modifier.width(22.dp))
+        Spacer(Modifier.width(if (compact) 14.dp else 22.dp))
         Column(Modifier.weight(1f)) {
-            Text("${c.number}  ·  ${c.name}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row {
+                Text("${c.number}  ·  ${c.name}", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (category != null) Text("◀  $category", fontSize = 14.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(e?.title ?: headline, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 when {
-                    e != null && e.isLive(now) -> Badge("LIVE", Palette.teal)
-                    reminded -> Badge("REMINDER SET", Palette.gold, Icons.Filled.NotificationsActive)
-                    e != null && e.start > now -> Badge("OK: REMIND ME", Color(0x33FFFFFF))
+                    e != null && e.isLive(now) -> Badge("LIVE", Palette.live, Palette.onLive)
+                    reminded -> Badge("REMINDER SET", Palette.live, Palette.onLive, Icons.Filled.NotificationsActive)
+                    e != null && e.start > now -> Badge("OK: REMIND ME", Palette.raised, Palette.text)
                 }
             }
             if (e != null) {
@@ -475,10 +478,10 @@ private fun GuideHeader(info: Pair<Channel, GuideCell>, fmt: java.text.SimpleDat
 }
 
 @Composable
-private fun Badge(text: String, colour: Color, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
-    Row(Modifier.padding(start = 12.dp).background(colour, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) androidx.tv.material3.Icon(icon, null, Modifier.padding(end = 4.dp).size(12.dp), tint = Color(0xFF1A1300))
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (colour == Palette.gold || colour == Palette.teal) Color(0xFF0A1418) else Color.White, letterSpacing = 0.8.sp)
+private fun Badge(text: String, colour: Color, onColour: Color, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+    Row(Modifier.padding(start = 12.dp).background(colour, Palette.buttonShape).padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) androidx.tv.material3.Icon(icon, null, Modifier.padding(end = 4.dp).size(12.dp), tint = onColour)
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = onColour, letterSpacing = 0.8.sp)
     }
 }
 
@@ -488,9 +491,6 @@ private fun GuideCellBox(
     wantFocus: Boolean, onFocused: () -> Unit, onEdge: (forward: Boolean) -> Boolean, onClick: () -> Unit,
     onVertical: (step: Int) -> Boolean = { false },
     reminded: Boolean = false,
-    colour: Brush = BlockColors[0],
-    /** The channel's name, shown before the time in a row's first block. */
-    channelLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val fr = remember { FocusRequester() }
@@ -501,7 +501,7 @@ private fun GuideCellBox(
         onClick = onClick,
         onLongClick = onLongClick,
         onFocus = onFocused,
-        shape = RoundedCornerShape(12.dp),
+        shape = Palette.shape,
         focusedScale = 1.0f,
         container = Color.Transparent,
         modifier = modifier.padding(horizontal = 2.dp).focusRequester(fr).onPreviewKeyEvent { k ->
@@ -515,36 +515,29 @@ private fun GuideCellBox(
             }
         },
     ) { focused ->
-        // The block's colour: blue for what's on now (pink over the part already shown), violet hues
-        // for what's next, plain for no information. Focus turns it white, as everywhere in the app.
+        // Flat blocks (2.15): what's on now is brighter, with a thin line for how far it is; the rest sit back.
         if (!focused) {
-            when {
-                e == null -> Box(Modifier.fillMaxSize().background(EmptyBlock))
-                live -> {
-                    Box(Modifier.fillMaxSize().background(NowBlock))
-                    val shownFrom = cell.start.coerceAtLeast(e.start)
-                    val frac = if (cell.end > shownFrom) ((now - shownFrom).toFloat() / (cell.end - shownFrom)).coerceIn(0f, 1f) else 0f
-                    if (frac > 0f) Box(Modifier.align(Alignment.BottomStart).height(3.dp).fillMaxWidth(frac).background(Palette.teal))
-                }
-                e.end <= now -> Box(Modifier.fillMaxSize().background(PastBlock))
-                else -> Box(Modifier.fillMaxSize().background(colour))
+            Box(Modifier.fillMaxSize().background(if (live) Palette.scheme.blockNow else Palette.scheme.block))
+            if (e != null && live) {
+                val shownFrom = cell.start.coerceAtLeast(e.start)
+                val frac = if (cell.end > shownFrom) ((now - shownFrom).toFloat() / (cell.end - shownFrom)).coerceIn(0f, 1f) else 0f
+                if (frac > 0f) Box(Modifier.align(Alignment.BottomStart).height(3.dp).fillMaxWidth(frac).background(Palette.live))
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
-            if (e != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                if (reminded) androidx.tv.material3.Icon(Icons.Filled.NotificationsActive, "Reminder set", Modifier.padding(end = 4.dp).size(12.dp),
-                    tint = if (focused) Palette.onFocusMuted else Palette.gold)
-                val label = (if (channelLabel != null) "$channelLabel  ·  " else "") + fmt.format(Date(e.start))
-                Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (focused) Palette.onFocusMuted else Palette.muted)
-            }
             val over = e != null && e.end <= now
             Text(
                 e?.title ?: if (loading) "Loading…" else "No information",
-                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (e != null) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                 color = if ((e == null || over) && !focused) Palette.muted else Color.Unspecified,
             )
+            if (e != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (reminded) androidx.tv.material3.Icon(Icons.Filled.NotificationsActive, "Reminder set", Modifier.padding(end = 4.dp).size(12.dp),
+                    tint = if (focused) Palette.onFocusMuted else Palette.live)
+                Text(if (live) "${((e.end - now) / 60_000L).coerceAtLeast(1)} min left" else fmt.format(Date(e.start)), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (focused) Palette.onFocusMuted else Palette.muted)
+            }
         }
     }
 }

@@ -26,15 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -49,14 +49,9 @@ import androidx.tv.material3.Text
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val Navy = Color(0xFF101A38)
-private val Dial = Color(0xFF8FA0D8)
-private val GoldLight = Color(0xFFFFE3A0)
-private val GoldDeep = Color(0xFFFFB547)
-
 /**
  * The Lodestar splash ("Compass Dial"): the gold compass star inside a dial marked N, E, S and W, with a gold arc
- * sweeping round while the app starts. Kept well inside the screen edges because some TVs (Hussain's TCL) overscan.
+ * sweeping round while the app starts. Flat since 2.15, in the colours of the scheme in use. Kept well inside the screen edges because some TVs (Hussain's TCL) overscan.
  * [status] is a small line under the wordmark, shown only while connecting takes a while.
  */
 @Composable
@@ -65,24 +60,24 @@ fun SplashScreen(status: String? = null) {
     LaunchedEffect(Unit) { intro.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
     val spin = rememberInfiniteTransition(label = "dial")
     val sweep by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
-    val glow by spin.animateFloat(0.75f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
+    val scheme = Palette.scheme
     val measurer = rememberTextMeasurer()
 
     Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF16214A), Color(0xFF070B1C)), radius = 1400f)),
+        Modifier.fillMaxSize().background(scheme.bg),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Canvas(Modifier.size(330.dp)) {
-                drawDial(intro.value, sweep, glow, measurer)
+                drawDial(scheme, intro.value, sweep, measurer)
             }
             Spacer(Modifier.height(22.dp))
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.White)) { append("LODE") }
-                    withStyle(SpanStyle(color = Palette.gold)) { append("STAR") }
+                    withStyle(SpanStyle(color = Palette.text)) { append("Lode") }
+                    withStyle(SpanStyle(color = Palette.accent)) { append("star") }
                 },
-                fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 13.sp,
+                fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp,
                 modifier = Modifier.alpha(((intro.value - 0.3f) / 0.7f).coerceIn(0f, 1f)),
             )
             Spacer(Modifier.height(10.dp))
@@ -92,18 +87,13 @@ fun SplashScreen(status: String? = null) {
     }
 }
 
-private fun DrawScope.drawDial(intro: Float, sweep: Float, glow: Float, measurer: TextMeasurer) {
+private fun DrawScope.drawDial(s: Scheme, intro: Float, sweep: Float, measurer: TextMeasurer) {
     val c = center
     val u = size.minDimension / 330f // 1 unit = 1dp at full size
     val ring = 130f * u
 
-    // Warm glow behind the star.
-    drawCircle(
-        Brush.radialGradient(listOf(Palette.gold.copy(alpha = 0.22f * glow * intro), Color.Transparent), c, 115f * u),
-        radius = 115f * u, center = c,
-    )
     // Dial: a faint ring and 120 ticks, gold at the four points.
-    drawCircle(Dial.copy(alpha = 0.18f * intro), ring + 6f * u, c, style = Stroke(1f * u))
+    drawCircle(s.muted.copy(alpha = 0.18f * intro), ring + 6f * u, c, style = Stroke(1f * u))
     for (i in 0 until 120) {
         val a = Math.toRadians(-90.0 + i * 3).toFloat()
         val big = i % 30 == 0
@@ -111,7 +101,7 @@ private fun DrawScope.drawDial(intro: Float, sweep: Float, glow: Float, measurer
         val len = (if (big) 15f else if (mid) 9f else 4.5f) * u
         val dir = Offset(cos(a), sin(a))
         drawLine(
-            if (big) Palette.gold.copy(alpha = intro) else Dial.copy(alpha = 0.45f * intro),
+            if (big) s.accent.copy(alpha = intro) else s.muted.copy(alpha = 0.45f * intro),
             c + dir * ring, c + dir * (ring - len),
             strokeWidth = (if (big) 2f else 1f) * u, cap = StrokeCap.Round,
         )
@@ -120,42 +110,48 @@ private fun DrawScope.drawDial(intro: Float, sweep: Float, glow: Float, measurer
     val labels = listOf("N" to -90.0, "E" to 0.0, "S" to 90.0, "W" to 180.0)
     for ((l, deg) in labels) {
         val a = Math.toRadians(deg).toFloat()
-        val layout = measurer.measure(l, TextStyle(color = if (l == "N") Palette.gold else Dial, fontSize = (17f * u / density).sp, fontWeight = FontWeight.Bold))
+        val layout = measurer.measure(l, TextStyle(color = if (l == "N") s.accent else s.muted, fontSize = (17f * u / density).sp, fontWeight = FontWeight.Bold))
         val p = c + Offset(cos(a), sin(a)) * (ring + 22f * u)
         drawText(layout, topLeft = p - Offset(layout.size.width / 2f, layout.size.height / 2f), alpha = intro)
     }
-    // The loading arc, a gold tail that fades in towards its head.
+    // The loading arc.
     val arcR = ring + 11f * u
     rotate(sweep - 90f, c) {
         drawArc(
-            Brush.sweepGradient(0f to Color.Transparent, (100f / 360f) to Palette.gold.copy(alpha = 0.95f * intro), 1f to Color.Transparent, center = c),
-            startAngle = 0f, sweepAngle = 100f, useCenter = false,
+            s.accent.copy(alpha = intro),
+            startAngle = 0f, sweepAngle = 70f, useCenter = false,
             topLeft = c - Offset(arcR, arcR), size = Size(arcR * 2, arcR * 2),
-            style = Stroke(3f * u, cap = StrokeCap.Butt),
+            style = Stroke(3f * u, cap = StrokeCap.Round),
         )
     }
     // The star scales up into place.
-    scale(0.82f + 0.18f * intro, c) { drawStar(c, 85f * u, intro) }
+    scale(0.82f + 0.18f * intro, c) { drawStar(c, 85f * u, s.mark, s.bg, intro) }
 }
 
-/** The Lodestar mark: eight-point star (long points N/E/S/W), navy hub and a white play button. Same geometry as logo/src/names.py ls1. */
-private fun DrawScope.drawStar(c: Offset, r: Float, alpha: Float) {
-    val k = r / 38f
-    val path = Path()
-    for (i in 0 until 16) {
-        val a = Math.toRadians(-90.0 + i * 22.5).toFloat()
-        val rr = r * (if (i % 4 == 0) 1f else if (i % 2 == 0) 22f / 38f else 9f / 38f)
-        val p = c + Offset(cos(a), sin(a)) * rr
-        if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+/**
+ * The Lodestar mark (2.15): a flat eight-point star in one colour, long points N/E/S/W, with a play shape cut out.
+ * [r] is the length of the long points. Same shape as res/drawable/ic_launcher_foreground.xml.
+ */
+private fun DrawScope.drawStar(c: Offset, r: Float, colour: Color, cutOut: Color, alpha: Float = 1f) {
+    val k = r / 48f
+    fun star(long: Float, short: Float, turn: Double) = Path().apply {
+        for (i in 0 until 8) {
+            val a = Math.toRadians(-90.0 + turn + i * 45).toFloat()
+            val p = c + Offset(cos(a), sin(a)) * ((if (i % 2 == 0) long else short) * k)
+            if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+        }
+        close()
     }
-    path.close()
-    val gold = Brush.verticalGradient(listOf(GoldLight, GoldDeep), c.y - r, c.y + r)
-    drawPath(path, gold, alpha = alpha)
-    drawPath(path, gold, alpha = alpha, style = Stroke(2f * k, join = StrokeJoin.Round))
-    drawCircle(Navy.copy(alpha = alpha), 11f * k, c)
-    val play = Path().apply {
-        moveTo(c.x - 3.5f * k, c.y - 6f * k); lineTo(c.x - 3.5f * k, c.y + 6f * k); lineTo(c.x + 6f * k, c.y); close()
-    }
-    drawPath(play, Color.White, alpha = alpha)
-    drawPath(play, Color.White, alpha = alpha, style = Stroke(2f * k, join = StrokeJoin.Round))
+    // The inner corners are 9 (8) units in on both axes, so 9 * sqrt(2) from the middle.
+    drawPath(star(48f, 12.73f, 0.0), colour, alpha = alpha)
+    drawPath(star(31f, 11.31f, 45.0), colour, alpha = alpha)
+    drawCircle(colour, 19f * k, c, alpha = alpha)
+    drawPath(Path().apply { moveTo(c.x - 7f * k, c.y - 11f * k); lineTo(c.x - 7f * k, c.y + 11f * k); lineTo(c.x + 12f * k, c.y); close() }, cutOut, alpha = alpha)
+}
+
+/** The mark in the scheme's colour; [cutOut] is the colour it sits on. */
+@Composable
+fun LodestarMark(size: androidx.compose.ui.unit.Dp, cutOut: Color) {
+    val colour = Palette.scheme.mark
+    Canvas(Modifier.size(size).semantics { contentDescription = "Lodestar" }) { drawStar(center, this.size.minDimension / 2f, colour, cutOut) }
 }

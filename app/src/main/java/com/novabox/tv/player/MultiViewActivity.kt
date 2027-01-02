@@ -169,7 +169,7 @@ class MultiViewActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val first = MultiView.first ?: run { finish(); return }
         addTile(first)
-        setContent { NovaTheme { Screen() } }
+        setContent { NovaTheme(overVideo = true) { Screen() } }
     }
 
     override fun onStop() {
@@ -334,7 +334,7 @@ class MultiViewActivity : ComponentActivity() {
                 "OK on a picture: sound, change channel, full screen  ·  Back: leave multi-view",
                 fontSize = 14.sp, color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
-                    .background(Color(0xCC000000), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 6.dp),
+                    .background(Color(0xCC000000), Palette.buttonShape).padding(horizontal = 18.dp, vertical = 6.dp),
             )
             ReminderPopup(
                 visible = life.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && menuFor == null && pickFor == null,
@@ -372,8 +372,8 @@ class MultiViewActivity : ComponentActivity() {
     private fun TileBox(t: Tile?, hasAudio: Boolean, isFocused: Boolean, modifier: Modifier) {
         val shape = RoundedCornerShape(10.dp)
         Box(
-            modifier.semantics(mergeDescendants = true) {}.clip(shape).background(if (t == null) Palette.card else Color.Black)
-                .border(if (isFocused) BorderStroke(3.dp, Palette.accent) else BorderStroke(1.dp, Color(0x33FFFFFF)), shape),
+            modifier.semantics(mergeDescendants = true) {}.clip(shape).background(if (t == null) Palette.raised else Color.Black)
+                .border(if (isFocused) BorderStroke(3.dp, Palette.focus) else BorderStroke(1.dp, Palette.track), shape),
             contentAlignment = Alignment.Center,
         ) {
             if (t == null) {
@@ -408,7 +408,7 @@ class MultiViewActivity : ComponentActivity() {
                     .background(Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasAudio) Icon(Icons.AutoMirrored.Filled.VolumeUp, "Sound", Modifier.padding(end = 6.dp).size(16.dp), tint = Palette.teal)
+                if (hasAudio) Icon(Icons.AutoMirrored.Filled.VolumeUp, "Sound", Modifier.padding(end = 6.dp).size(16.dp), tint = Palette.accent)
                 Text("${t.channel.number}  ${t.channel.name}", fontSize = 13.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -422,7 +422,7 @@ class MultiViewActivity : ComponentActivity() {
         val fr = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(80); runCatching { fr.requestFocus() } }
         Dialog(onDismissRequest = onDismiss) {
-            Column(Modifier.width(420.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(24.dp)) {
+            Column(Modifier.width(420.dp).background(Palette.panel, Palette.shape).padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Logo(c.logo, c.name, 40.dp)
                     Spacer(Modifier.width(12.dp))
@@ -463,11 +463,11 @@ class MultiViewActivity : ComponentActivity() {
         LaunchedEffect(Unit) { delay(80); runCatching { firstCat.requestFocus() } }
         Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Row(
-                Modifier.width(820.dp).fillMaxHeight(0.86f).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(22.dp).onBackKey(onDismiss),
+                Modifier.width(820.dp).fillMaxHeight(0.86f).background(Palette.panel, Palette.shape).padding(22.dp).onBackKey(onDismiss),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.width(240.dp).fillMaxHeight()) {
-                    SectionTitle("PICK A CHANNEL")
+                    SectionTitle("Pick a channel")
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) {
                         itemsIndexed(groups) { gi, (title, list) ->
                             FocusSurface(

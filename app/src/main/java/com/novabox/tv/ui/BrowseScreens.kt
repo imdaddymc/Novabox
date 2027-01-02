@@ -98,9 +98,9 @@ fun FavoritesScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             channels = channels,
             movies = vod.filter { it.kind == VodKind.MOVIE },
             series = vod.filter { it.kind == VodKind.SERIES },
-            channelTitle = "FAVOURITE CHANNELS",
-            movieTitle = "FAVOURITE FILMS",
-            seriesTitle = "FAVOURITE SERIES",
+            channelTitle = "Favourite channels",
+            movieTitle = "Favourite films",
+            seriesTitle = "Favourite series",
             compact = true,
             header = { SortPills(az, { az = it; AppGraph.settings.favSortAz = it }, Modifier.padding(start = 12.dp)) },
         )
@@ -164,7 +164,7 @@ private fun ChannelTile(c: Channel, compact: Boolean = false, onFocus: () -> Uni
 @Composable
 private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channel, androidx.media3.exoplayer.ExoPlayer>?, active: Boolean, video: Boolean) {
     androidx.compose.runtime.LaunchedEffect(c.id) { vm.loadEpg(c) }
-    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.panel, Palette.shape).padding(16.dp)) {
         if (watching != null) NowPlayingBox(watching.first, watching.second)
         else if (video) LivePreview(c, active)
         if (video) Spacer(Modifier.height(12.dp))
@@ -183,7 +183,7 @@ private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channe
             entries == null -> Text("Loading guide…", color = Palette.muted, fontSize = 14.sp)
             now == null -> Text("No guide data for this channel", color = Palette.muted, fontSize = 14.sp)
             else -> {
-                Text("NOW", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold)
+                Text("NOW", fontSize = 12.sp, color = Palette.accent, fontWeight = FontWeight.Bold)
                 Text(now.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ProgressBar(now.progress(), Modifier.padding(top = 6.dp, bottom = 6.dp))
                 if (now.description.isNotBlank()) Text(now.description, fontSize = 13.sp, color = Palette.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -198,11 +198,11 @@ private fun FavouritePreview(vm: AppViewModel, c: Channel, watching: Pair<Channe
 /** Beside the favourite films and series: what the highlighted one is about. */
 @Composable
 private fun VodSummary(v: VodItem) {
-    Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(20.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.panel, Palette.shape).padding(20.dp)) {
         Text(v.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val facts = listOf(v.year, v.duration, v.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }.orEmpty()).filter { it.isNotBlank() }
         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 14.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp))
-        if (v.genres.isNotBlank()) Text(v.genres, fontSize = 13.sp, color = Palette.teal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (v.genres.isNotBlank()) Text(v.genres, fontSize = 13.sp, color = Palette.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(14.dp))
         Text(v.description.ifBlank { "No description for this title." }, fontSize = 15.sp, color = if (v.description.isBlank()) Palette.muted else Color.Unspecified, maxLines = 10, overflow = TextOverflow.Ellipsis)
         if (v.director.isNotBlank()) Text("Director: ${v.director}", fontSize = 13.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
@@ -280,7 +280,7 @@ fun TextInputDialog(
     val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() }; kb?.show() }
     Dialog(onDismissRequest = { onValue(value.text); onDismiss() }) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(620.dp)) {
+        Column(Modifier.background(Palette.panel, Palette.shape).padding(28.dp).width(620.dp)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.padding(8.dp))
             OutlinedTextField(

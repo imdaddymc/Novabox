@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,7 +44,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -95,6 +96,7 @@ fun GuideFullScreen(
     val jump = remember { GuideJump() }
     var inGuide by remember { mutableStateOf(false) }
     var inCategories by remember { mutableStateOf(false) }
+    var inSide by remember { mutableStateOf(false) }
     var onLastButton by remember { mutableStateOf(false) }
     val topFr = remember { FocusRequester() }
     // Back has just taken the viewer to the channel playing: the next Back in the guide goes on to the
@@ -159,9 +161,12 @@ fun GuideFullScreen(
 
     // Back as a key too (like the category lists): Compose may otherwise spend it on moving focus.
     Row(Modifier.fillMaxSize().onBackKey { back() }.then(if (preview) Modifier.padding(top = 4.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 18.dp))) {
-        // ---- Side: round buttons, then the categories.
+        // ---- Side: round buttons, then the categories. Folded away while you're in the guide, which needs the
+        // width for its channel names and times (2.15); ◀ and Back open it. Its inside keeps its size, so nothing in it is laid out again.
+        val sideOpen = preview || inSide
         Column(
-            Modifier.width(220.dp).fillMaxHeight().onPreviewKeyEvent { e ->
+            Modifier.width(if (sideOpen) 220.dp else 0.dp).fillMaxHeight().clipToBounds().onFocusChanged { inSide = it.hasFocus }
+                .wrapContentWidth(Alignment.Start, unbounded = true).width(220.dp).onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
                 // Along the round buttons ▶ goes to the next one; past the last it goes to the guide like everywhere else (2.10).
                 if (!inCategories && !onLastButton) return@onPreviewKeyEvent false
@@ -170,10 +175,7 @@ fun GuideFullScreen(
         ) {
             // Under the tab bar the tab already says "TV Guide".
             if (!preview) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-                androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
-                    contentDescription = null, modifier = Modifier.size(28.dp),
-                )
+                LodestarMark(28.dp, cutOut = Palette.bg)
                 Spacer(Modifier.width(10.dp))
                 Text("TV Guide", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
@@ -205,11 +207,11 @@ fun GuideFullScreen(
                         modifier = Modifier.align(androidx.compose.ui.BiasAlignment(-1f + i * 0.5f, -1f)))
                 }
             }
-            SectionTitle("CATEGORIES", Modifier.padding(start = 4.dp))
+            SectionTitle("Categories", Modifier.padding(start = 4.dp))
             LazyColumn(
                 state = catState,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
+                contentPadding = PaddingValues(vertical = 4.dp, horizontal = 5.dp),
                 modifier = Modifier.weight(1f).onFocusChanged { inCategories = it.hasFocus },
             ) {
                 itemsIndexed(categories, key = { _, c -> c.id ?: "__all" }) { i, cat ->
@@ -218,7 +220,7 @@ fun GuideFullScreen(
                         onClick = { vm.guideGenre = cat.id; runCatching { entry.requestFocus() } },
                         onFocus = { vm.guideGenre = cat.id },
                         selected = selected,
-                        shape = RoundedCornerShape(50),
+                        shape = Palette.buttonShape,
                         focusedScale = 1.03f,
                         container = Color.Transparent,
                         modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFr) else Modifier)
@@ -233,7 +235,7 @@ fun GuideFullScreen(
                 }
             }
         }
-        Spacer(Modifier.width(24.dp))
+        if (sideOpen) Spacer(Modifier.width(24.dp))
         // ---- The guide, or what the search found.
         if (vm.guideQuery.isNotBlank()) {
             GuideSearchResults(vm, vm.guideQuery, Modifier.weight(1f), resultsFr, onLeave = { runCatching { searchFr.requestFocus() } }, onPlay = onPlay, onEdit = { typing = true })
@@ -244,6 +246,8 @@ fun GuideFullScreen(
             Modifier.weight(1f).onFocusChanged { inGuide = it.hasFocus }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key != Key.Back) returnedToChannel = false; false },
             entry = entry, onLeave = { toCategories() }, jump = jump, watching = watching,
+            compact = preview,
+            category = if (sideOpen) null else categories.firstOrNull { it.id == vm.guideGenre }?.title,
             // Hold OK: off the Recent list there, else in or out of Favourites (the old channel list's buttons).
             onHold = { c ->
                 if (vm.guideGenre == AppViewModel.RECENT) { AppGraph.recent.remove(c.id); vm.showToast("Removed from Recent") }
@@ -256,7 +260,7 @@ fun GuideFullScreen(
         val fr = remember { FocusRequester() }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { fr.requestFocus() } }
         androidx.compose.ui.window.Dialog(onDismissRequest = { recentAsk = null }) {
-            Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
+            Column(Modifier.width(520.dp).background(Palette.panel, Palette.shape).padding(28.dp)) {
                 Text(c.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Recently watched", fontSize = 14.sp, color = Palette.muted)
                 Spacer(Modifier.height(20.dp))
@@ -288,7 +292,7 @@ private fun GuideSearchResults(
     Column(modifier.fillMaxHeight()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                SectionTitle("ON NOW  ·  \u201C$query\u201D")
+                SectionTitle("On now  ·  \u201C$query\u201D")
                 Text(
                     when {
                         results.isNotEmpty() -> "${results.size} found" + if (vm.nowLoading) "  ·  still checking channels…" else ""
@@ -306,7 +310,7 @@ private fun GuideSearchResults(
                 val live = e.start <= now && now < e.end
                 FocusSurface(
                     onClick = { onPlay(PlayRequest.Live(results.map { it.first }, i)) },
-                    shape = RoundedCornerShape(16.dp), focusedScale = 1.01f,
+                    shape = Palette.shape, focusedScale = 1.01f,
                     modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .onPreviewKeyEvent { k -> if (k.type == KeyEventType.KeyDown && k.key == Key.DirectionLeft) { onLeave(); true } else false },
                 ) { f ->
@@ -324,12 +328,12 @@ private fun GuideSearchResults(
                                 else "Starts ${fmt.format(java.util.Date(e.start))}"),
                                 fontSize = 13.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1,
                             )
-                            if (live) Box(Modifier.padding(top = 5.dp).fillMaxWidth(0.7f).height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
-                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Palette.teal, RoundedCornerShape(2.dp)))
+                            if (live) Box(Modifier.padding(top = 5.dp).fillMaxWidth(0.7f).height(4.dp).background(Palette.track, RoundedCornerShape(2.dp))) {
+                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
                             }
                         }
-                        Text(if (live) "LIVE" else "SOON", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (live) Color(0xFF0A1418) else Color.White,
-                            modifier = Modifier.background(if (live) Palette.teal else Palette.accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
+                        Text(if (live) "LIVE" else "SOON", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (live) Palette.onLive else Palette.text,
+                            modifier = Modifier.background(if (live) Palette.live else Palette.selected, Palette.buttonShape).padding(horizontal = 10.dp, vertical = 3.dp))
                     }
                 }
             }
@@ -355,8 +359,8 @@ fun LiveGuideTab(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     FocusSurface(
-        onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.08f,
-        container = Palette.card,
+        onClick = onClick, shape = Palette.buttonShape, focusedScale = 1.08f,
+        container = Palette.raised,
         modifier = modifier.size(40.dp),
     ) { _ ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

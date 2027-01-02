@@ -96,7 +96,7 @@ private fun DebridLink(vm: AppViewModel) {
             AppViewModel.DebridLogin.Starting -> NovaButton("Getting a code…", {}, fm, icon = Icons.Filled.Refresh)
             is AppViewModel.DebridLogin.Waiting -> {
                 Column(
-                    Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 40.dp, vertical = 26.dp),
+                    Modifier.background(Palette.panel, Palette.shape).padding(horizontal = 40.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("On your phone or computer, go to", color = Palette.muted, fontSize = 16.sp)
@@ -159,7 +159,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         Column(Modifier.width(sideWidth).fillMaxHeight().onFocusChanged { sideOpen = it.hasFocus }) {
             val u = vm.debridUser
             if (sideOpen) {
-                SectionTitle("REAL-DEBRID", maxLines = 1)
+                SectionTitle("Real-Debrid", maxLines = 1)
                 Text(u?.username ?: "…", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
@@ -179,7 +179,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 SideItem(Icons.Filled.Search, q.ifBlank { "Search" }, sideOpen, onClick = { editing = true },
                     muted = q.isBlank(), active = q.isNotBlank())
-                if (sideOpen) { Spacer(Modifier.height(10.dp)); SectionTitle("LIBRARY", maxLines = 1) } else Spacer(Modifier.height(16.dp))
+                if (sideOpen) { Spacer(Modifier.height(10.dp)); SectionTitle("Library", maxLines = 1) } else Spacer(Modifier.height(16.dp))
                 AppViewModel.DebridShelf.entries.forEach { shelf ->
                     val n = if (shelf == AppViewModel.DebridShelf.TORRENTS) torrentCards.size else downloadCards.size
                     SideItem(
@@ -194,7 +194,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     vm.vpnApp?.let { if (vm.vpnOn) "VPN on" else "Open ${it.name}" } ?: "VPN app",
                     sideOpen,
                     onClick = { if (vm.vpnApp == null) pickVpn = true else vpnNote = vm.openVpnApp() },
-                    tint = if (vm.vpnOn) Palette.teal else null,
+                    tint = if (vm.vpnOn) Palette.accent else null,
                 )
                 SideItem(Icons.Filled.Refresh, "Refresh", sideOpen, onClick = { vm.loadDebrid(force = true) })
                 SideItem(Icons.Filled.Close, "Unlink", sideOpen, onClick = { confirmUnlink = true })
@@ -217,7 +217,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     else if (isTorrents) "No torrents in your Real-Debrid account yet" else "No video downloads in your Real-Debrid history yet"
                 )
                 else -> {
-                    SectionTitle("${vm.debridShelf.label.uppercase()} · $count" + if (q.isNotBlank()) " · “$q”" else "")
+                    SectionTitle("${vm.debridShelf.label} · $count" + if (q.isNotBlank()) " · “$q”" else "")
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3), state = gridState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -258,7 +258,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
         // Right: seasons and files of the open torrent card, or the episodes / film of a download card
         val panelWidth by animateDpAsState(if (sideOpen) 290.dp else 340.dp, label = "debridPanel")
         Column(Modifier.width(panelWidth).fillMaxHeight().padding(top = 26.dp)) {
-            Column(Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(20.dp)) {
+            Column(Modifier.fillMaxWidth().background(Palette.panel, Palette.shape).padding(20.dp)) {
                 vm.debridPlayStatus?.let {
                     Text(it, fontSize = 14.sp, color = if (it.startsWith("Getting")) Palette.accent else Palette.danger)
                     Spacer(Modifier.height(12.dp))
@@ -267,7 +267,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     val g = torrentCards.firstOrNull { it.key == openKey }
                     val t = vm.debridOpen?.takeIf { open -> g?.items?.any { it.id == open.id } == true }
                     if (g == null || t == null) {
-                        SectionTitle("FILES")
+                        SectionTitle("Files")
                         Text("Press OK on a poster to see its video files.", fontSize = 14.sp, color = Palette.muted)
                     } else {
                         DetailHeader(vm, t.name)
@@ -276,7 +276,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                             // One chip per season torrent of this show
                             Row(Modifier.offset(x = (-8).dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 g.items.forEach { st ->
-                                    FocusSurface(onClick = { vm.openTorrent(st) }, selected = st.id == t.id, shape = RoundedCornerShape(50), focusedScale = 1.06f) { _ ->
+                                    FocusSurface(onClick = { vm.openTorrent(st) }, selected = st.id == t.id, shape = Palette.buttonShape, focusedScale = 1.06f) { _ ->
                                         Text(seasonChip(st), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                                     }
                                 }
@@ -291,7 +291,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                             files == null -> Text("Loading files…", fontSize = 14.sp, color = Palette.muted)
                             files.isEmpty() -> Text("No video files in this torrent.", fontSize = 14.sp, color = Palette.muted)
                             else -> {
-                                SectionTitle("VIDEO FILES · ${files.size}")
+                                SectionTitle("Video files · ${files.size}")
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                                     itemsIndexed(files, key = { _, f -> f.link }) { i, f ->
                                         PlayRow(episodeTag(f.name) ?: RealDebrid.pretty(f.name), listOfNotNull(episodeLength(null, watch[WatchEntry.debridKey(f.name)]), RealDebrid.size(f.bytes)).joinToString(" · "), if (i == 0) Modifier.focusRequester(panelFirst) else Modifier) { vm.playDebrid(RealDebrid.pretty(f.name), f.link, alreadyDirect = false, onPlay, releaseName = f.name) }
@@ -307,7 +307,7 @@ private fun DebridLibrary(vm: AppViewModel, onPlay: (PlayRequest) -> Unit) {
                     } else if (g.isShow) {
                         DetailHeader(vm, g.items.first().name)
                         Spacer(Modifier.height(12.dp))
-                        SectionTitle("EPISODES · ${g.items.size}")
+                        SectionTitle("Episodes · ${g.items.size}")
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                             itemsIndexed(g.items, key = { _, d -> d.id }) { i, d ->
                                 PlayRow(episodeTag(d.name) ?: RealDebrid.pretty(d.name), listOfNotNull(episodeLength(null, watch[WatchEntry.debridKey(d.name)]), RealDebrid.size(d.bytes)).joinToString(" · ") + " · added " + d.generated.take(10), if (i == 0) Modifier.focusRequester(panelFirst) else Modifier) {
@@ -374,7 +374,7 @@ private fun DebridCard(vm: AppViewModel, name: String, detail: String, selected:
     val sub = listOfNotNull(info?.year?.takeIf { it.isNotBlank() }, detail.takeIf { it.isNotBlank() }).joinToString(" · ")
     FocusSurface(onClick = onClick, onFocus = onFocus, selected = selected, focusedScale = 1.06f, modifier = Modifier.fillMaxWidth()) { focused ->
         Column {
-            Box(Modifier.fillMaxWidth().aspectPoster().background(Color(0xFF1C2540)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectPoster().background(Palette.raised), contentAlignment = Alignment.Center) {
                 Text(title.take(1).uppercase(), fontSize = 34.sp, color = Palette.muted, fontWeight = FontWeight.Bold)
                 if (!info?.poster.isNullOrBlank()) coil.compose.AsyncImage(
                     model = info!!.poster, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
@@ -395,7 +395,7 @@ private fun DetailHeader(vm: AppViewModel, name: String) {
     LaunchedEffect(name) { vm.wantPoster(name) }
     val info = vm.debridPosters[name]
     Row {
-        Box(Modifier.width(84.dp).aspectPoster().clip(RoundedCornerShape(8.dp)).background(Color(0xFF222C45)), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(84.dp).aspectPoster().clip(RoundedCornerShape(8.dp)).background(Palette.raised), contentAlignment = Alignment.Center) {
             Text((info?.title ?: RealDebrid.pretty(name)).take(1).uppercase(), fontSize = 28.sp, color = Palette.muted, fontWeight = FontWeight.Bold)
             if (!info?.poster.isNullOrBlank()) coil.compose.AsyncImage(
                 model = info!!.poster, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),

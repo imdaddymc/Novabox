@@ -77,7 +77,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -197,7 +196,7 @@ private fun PlayerIconButton(label: String, onClick: () -> Unit, modifier: Modif
             onClick = onClick,
             modifier = modifier.size(if (primary) 46.dp else 40.dp).onFocusChanged { focused = it.isFocused },
             shape = androidx.compose.foundation.shape.CircleShape,
-            container = if (primary) Palette.accent else Palette.card,
+            container = if (primary) Palette.selected else Palette.raised,
             focusedScale = 1.15f,
         ) { _ ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { icon() }
@@ -245,14 +244,14 @@ internal fun VodControls(
                 if (e.type == KeyEventType.KeyUp) onHide()
                 true
             }
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
-            .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 36.dp)
+            .background(Palette.bg.copy(alpha = 0.9f))
+            .padding(start = 56.dp, end = 56.dp, top = 24.dp, bottom = 36.dp)
     ) {
         // The names make way for the picture above the timeline while scrubbing.
         Column(Modifier.alpha(if (preview?.from != null) 0f else 1f)) {
             Text(req.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (req.subtitle.isNotBlank()) Text(req.subtitle, fontSize = 16.sp, color = Palette.muted)
-            if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.teal)
+            if (resumedAt > 0) Text("Resumed from ${formatTime(resumedAt)}", fontSize = 14.sp, color = Palette.accent)
         }
         Spacer(Modifier.height(14.dp))
         SeekBar(position, duration, onSeekTo, onToggle,
@@ -358,8 +357,8 @@ private fun SeekBar(
             contentAlignment = Alignment.CenterStart,
         ) {
             val barH = if (focused) 8.dp else 4.dp
-            Box(Modifier.fillMaxWidth().height(barH).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
-            Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.teal, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            Box(Modifier.fillMaxWidth().height(barH).background(Palette.track, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            Box(Modifier.fillMaxWidth(fraction).height(barH).background(Palette.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
             if (focused) {
                 val x = maxWidth * fraction
                 if (preview?.from != null) target?.let { t ->
@@ -369,7 +368,7 @@ private fun SeekBar(
                 }
                 Box(Modifier.offset(x = x - 10.dp).size(20.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
                 Text(
-                    formatTime(shown), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18),
+                    formatTime(shown), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black,
                     modifier = Modifier.offset(x = (x - 30.dp).coerceIn(0.dp, maxWidth - 60.dp), y = (-26).dp)
                         .width(60.dp).background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                         .padding(vertical = 2.dp),
@@ -475,7 +474,7 @@ class PlayerActivity : ComponentActivity() {
         vodReq?.let { com.novabox.tv.data.LastWatched.saveVod(this, AppGraph.profiles.activeId, it) }
 
         setContent {
-            NovaTheme {
+            NovaTheme(overVideo = true) {
                 when (req) {
                     is PlayRequest.Live -> LivePlayer(req)
                     is PlayRequest.Vod -> {
@@ -1163,13 +1162,13 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun SkipIntroPill() {
         Row(
-            Modifier.padding(48.dp).background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+            Modifier.padding(48.dp).background(Palette.focus, Palette.buttonShape)
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.SkipNext, null, Modifier.size(24.dp), tint = Color(0xFF0A0E18))
+            Icon(Icons.Filled.SkipNext, null, Modifier.size(24.dp), tint = Palette.onFocus)
             Spacer(Modifier.width(8.dp))
-            Text("Skip intro", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A0E18))
+            Text("Skip intro", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.onFocus)
         }
     }
 
@@ -1184,10 +1183,10 @@ class PlayerActivity : ComponentActivity() {
             onPlay()
         }
         Column(
-            modifier.padding(40.dp).width(420.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            modifier.padding(40.dp).width(420.dp).background(Palette.panel, Palette.shape)
                 .padding(22.dp).onBackKey(onCancel)
         ) {
-            Text("UP NEXT", fontSize = 12.sp, color = Palette.teal, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("UP NEXT", fontSize = 12.sp, color = Palette.accent, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Text(next.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("Starts in $left s", fontSize = 14.sp, color = Palette.muted)
             Spacer(Modifier.height(14.dp))
@@ -1223,7 +1222,7 @@ class PlayerActivity : ComponentActivity() {
         val first = remember { FocusRequester() }
         LaunchedEffect(type, finding) { delay(60); runCatching { first.requestFocus() } }
         Column(
-            Modifier.width(400.dp).fillMaxHeight().background(Color(0xF0111641)).padding(24.dp).onBackKey { if (finding) finding = false else onClose() }
+            Modifier.width(400.dp).fillMaxHeight().background(Palette.panel).padding(24.dp).onBackKey { if (finding) finding = false else onClose() }
         ) {
             Text(if (finding) "Find subtitles" else if (subs) "Subtitles" else "Audio", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
@@ -1324,7 +1323,7 @@ class PlayerActivity : ComponentActivity() {
         FocusSurface(onClick, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier), selected = selected, focusedScale = 1.02f) { _ ->
             Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (selected) Text("✓", color = Palette.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (selected) Text("✓", color = Palette.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1763,7 +1762,7 @@ class PlayerActivity : ComponentActivity() {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
         Column(
-            modifier.width(560.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp).onBackKey(onExit),
+            modifier.width(560.dp).background(Palette.panel, Palette.shape).padding(26.dp).onBackKey(onExit),
         ) {
             Text(if (film) "${name.ifBlank { "This video" }} couldn't play" else "${name.ifBlank { "This channel" }} isn't loading", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -1792,16 +1791,16 @@ class PlayerActivity : ComponentActivity() {
             Modifier.fillMaxWidth()
                 // One Back closes the menu; left to Compose, the first only took focus off its button (2.13).
                 .then(if (menu) Modifier.onBackKey(onClose) else Modifier)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070A26))))
+                .background(Palette.bg.copy(alpha = 0.9f))
                 // Wide margins: many TVs crop the picture's edges (overscan).
-                .padding(start = 80.dp, end = 80.dp, top = 60.dp, bottom = 44.dp)
+                .padding(start = 80.dp, end = 80.dp, top = 24.dp, bottom = 44.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(c.logo, c.name, 64.dp)
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${c.number}", color = Palette.teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("${c.number}", color = Palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(12.dp))
                         Text(c.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (isFav) { Spacer(Modifier.width(10.dp)); FavMark(true, 22.dp) }
@@ -1865,7 +1864,7 @@ class PlayerActivity : ComponentActivity() {
         LaunchedEffect(Unit) { repeat(10) { delay(50); if (runCatching { spot.req.requestFocus() }.isSuccess) return@LaunchedEffect } }
         fun show(i: Int) { if (i != group) { group = i; at = startAt(groups[i].channels) } }
         Row(
-            Modifier.fillMaxHeight().background(Color(0xF0111641)).padding(start = 40.dp, end = 20.dp, top = 24.dp, bottom = 20.dp).onBackKey(onClose),
+            Modifier.fillMaxHeight().background(Palette.panel).padding(start = 40.dp, end = 20.dp, top = 24.dp, bottom = 20.dp).onBackKey(onClose),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(Modifier.width(210.dp)) {
@@ -1878,7 +1877,7 @@ class PlayerActivity : ComponentActivity() {
                     itemsIndexed(groups) { i, g ->
                         FocusSurface(
                             onClick = { show(i); runCatching { spot.req.requestFocus() } }, onFocus = { show(i) }, selected = i == group, focusedScale = 1.02f,
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50), container = Color.Transparent,
+                            shape = Palette.buttonShape, container = Color.Transparent,
                             modifier = Modifier.fillMaxWidth().spotItem(catSpot, i == group),
                         ) { f ->
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1952,7 +1951,7 @@ internal fun ProviderRefused(name: String, why: String, modifier: Modifier, wait
         }
     }
     Column(
-        modifier.width(600.dp).background(Color(0xF0111641), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(26.dp)
+        modifier.width(600.dp).background(Palette.panel, Palette.shape).padding(26.dp)
             .then(if (onExit != null) Modifier.onBackKey(onExit) else Modifier),
     ) {
         Text("Your provider won't play ${name.ifBlank { "this channel" }}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)

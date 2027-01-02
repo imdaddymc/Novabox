@@ -54,7 +54,7 @@ class SeriesScrollTest {
 
     private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
     private fun focused(text: String) {
-        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNodeWithText(text).assertIsFocused() }.isSuccess } }.isSuccess
+        val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNode(isFocused() and androidx.compose.ui.test.hasText(text)).assertIsFocused() }.isSuccess } }.isSuccess
         if (!ok) {
             val n = runCatching { rule.onNode(isFocused()).fetchSemanticsNode().let { it.config.toString() } }.getOrElse { "none" }
             throw AssertionError("wanted $text focused; focused: $n")

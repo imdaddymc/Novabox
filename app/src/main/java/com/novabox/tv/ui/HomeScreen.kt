@@ -128,12 +128,12 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         return
     }
 
-    val railWidth by androidx.compose.animation.core.animateDpAsState(if (railOpen) 236.dp else 0.dp, label = "rail")
+    val railWidth by androidx.compose.animation.core.animateDpAsState(if (railOpen) 236.dp else RAIL_ICONS, label = "rail")
     Row(Modifier.fillMaxSize()) {
-        // ---- The tab menu. Kept in place at zero width when folded, so ◀ and Back can still reach it.
+        // ---- The tab menu. Folded, it is a strip of icons, so the page you're on still shows (2.15).
         Column(
             Modifier.width(railWidth).fillMaxHeight().clipToBounds()
-                .background(Palette.glass)
+                .background(Palette.panel)
                 .onFocusChanged {
                     tabsFocused = it.hasFocus; vm.tabsHaveFocus = it.hasFocus
                     if (it.hasFocus) railOpen = true
@@ -155,14 +155,10 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                     true
                 },
         ) {
-            Column(Modifier.width(236.dp).fillMaxHeight().padding(start = 40.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
-                    androidx.compose.foundation.Image(
-                        androidx.compose.ui.res.painterResource(com.novabox.tv.R.drawable.ic_lodestar_tile),
-                        contentDescription = "Lodestar",
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Clock()
+            Column(Modifier.fillMaxSize().padding(start = 36.dp, end = 8.dp, top = 28.dp, bottom = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 3.dp).height(38.dp)) {
+                    LodestarMark(38.dp, cutOut = Palette.panel)
+                    if (railOpen) Clock()
                 }
                 Spacer(Modifier.height(26.dp))
                 Column(
@@ -178,12 +174,12 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                             },
                             onFocus = { if (vm.tab != t) runCatching { tabFocus.getValue(vm.tab).requestFocus() } },
                             selected = vm.tab == t,
-                            shape = RoundedCornerShape(50),
+                            shape = Palette.buttonShape,
                             focusedScale = 1.04f,
                             container = androidx.compose.ui.graphics.Color.Transparent,
                             modifier = Modifier.fillMaxWidth().focusRequester(tabFocus.getValue(t)),
                         ) { _ ->
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.padding(horizontal = 11.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(t.icon(), null, Modifier.size(22.dp))
                                 Text(t.label, Modifier.padding(start = 14.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
@@ -195,7 +191,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         UpdateReadyDialog(vm)
         Box(
             Modifier.weight(1f).fillMaxHeight()
-                .padding(start = if (railOpen) 28.dp else 48.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
+                .padding(start = if (railOpen) 28.dp else 24.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
                 .onFocusChanged { if (it.hasFocus) railOpen = false }
                 // ◀ with nothing further left inside the tab opens the menu on the tab you're on.
                 // Other ways out of the page (▲ off the top) go nowhere.
@@ -243,6 +239,9 @@ private fun NoPortalMessage(vm: AppViewModel) {
     }
 }
 
+/** The folded tab menu: icons only, clear of the edge some TVs cut off. */
+private val RAIL_ICONS = 88.dp
+
 @Composable
 private fun Clock() {
     var now by remember { mutableStateOf(Date()) }
@@ -250,5 +249,5 @@ private fun Clock() {
         while (true) { now = Date(); kotlinx.coroutines.delay(15_000) }
     }
     val fmt = rememberTimeFormat()
-    Text(fmt.format(now), modifier = Modifier.padding(start = 14.dp), fontSize = 18.sp, color = Palette.muted, fontWeight = FontWeight.Medium)
+    Text(fmt.format(now), modifier = Modifier.padding(start = 14.dp), fontSize = 18.sp, color = Palette.muted, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
 }

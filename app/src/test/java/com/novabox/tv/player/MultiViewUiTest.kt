@@ -64,7 +64,7 @@ class MultiViewUiTest {
             press(Key.DirectionRight)
             rule.onNode(isFocused()).assertTextContains("Add a channel")
             press(Key.DirectionCenter)
-            rule.onNodeWithText("PICK A CHANNEL").assertExists()
+            rule.onNodeWithText("Pick a channel").assertExists()
             rule.onNodeWithText("Sport").assertExists()
             pick("Channel 4")
             rule.onNodeWithText("4  Channel 4").assertExists()

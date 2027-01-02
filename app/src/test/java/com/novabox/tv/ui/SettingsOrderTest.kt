@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -29,7 +31,7 @@ import org.robolectric.annotation.Config
 class SettingsOrderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun top(text: String) = rule.onNodeWithText(text, substring = true).fetchSemanticsNode().positionInRoot.y
+    private fun top(text: String) = rule.onAllNodesWithText(text, substring = true).onFirst().fetchSemanticsNode().positionInRoot.y
 
     @Test fun updatesComeFirstAndTheRemoteReachesThem() {
         AppGraph.resetForTests(); AppGraph.init(ApplicationProvider.getApplicationContext())

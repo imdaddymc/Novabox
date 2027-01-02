@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,7 +79,7 @@ fun NoticeCard(vm: AppViewModel, visible: Boolean, onPlay: (PlayRequest) -> Unit
                 close(n)
             }
             Row(
-                Modifier.width(460.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0182035)).padding(16.dp)
+                Modifier.width(460.dp).clip(Palette.shape).background(Palette.panel).border(1.5.dp, Palette.muted, Palette.shape).padding(16.dp)
                     .onBackKey { close(n) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -87,13 +88,13 @@ fun NoticeCard(vm: AppViewModel, visible: Boolean, onPlay: (PlayRequest) -> Unit
                     is Notice.FilmFinished -> Triple(n.item, "Finished", "${n.item.name} is off your watchlist")
                     is Notice.PlanEnding -> Triple(null, "Plan ending soon", planEndingLine(n.end))
                 }
-                if (item == null) androidx.tv.material3.Icon(Icons.Filled.DateRange, null, Modifier.padding(horizontal = 12.dp).size(40.dp), tint = Palette.teal)
-                else Box(Modifier.width(72.dp).clip(RoundedCornerShape(10.dp)).background(Palette.card).aspectPoster(), contentAlignment = Alignment.Center) {
+                if (item == null) androidx.tv.material3.Icon(Icons.Filled.DateRange, null, Modifier.padding(horizontal = 12.dp).size(40.dp), tint = Palette.accent)
+                else Box(Modifier.width(72.dp).clip(RoundedCornerShape(10.dp)).background(Palette.raised).aspectPoster(), contentAlignment = Alignment.Center) {
                     Text(item.name.take(1), fontSize = 26.sp, color = Palette.muted)
                     if (item.poster.isNotBlank()) AsyncImage(item.poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
                 Column(Modifier.padding(start = 16.dp)) {
-                    Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.teal)
+                    Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
                     Text(line, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = RowGap) {

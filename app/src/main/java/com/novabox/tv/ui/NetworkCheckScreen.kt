@@ -58,8 +58,8 @@ fun NetworkCheckScreen(vm: AppViewModel) {
             val (headline, colour) = when {
                 !done -> "Testing…" to Palette.accent
                 fails > 0 -> "$fails problem${if (fails > 1) "s" else ""} found" to Palette.danger
-                warns > 0 -> "Working, with $warns warning${if (warns > 1) "s" else ""}" to Palette.gold
-                else -> "Everything looks good" to Palette.teal
+                warns > 0 -> "Working, with $warns warning${if (warns > 1) "s" else ""}" to Palette.live
+                else -> "Everything looks good" to Palette.accent
             }
             Text(headline, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colour)
             if (done) {
@@ -81,15 +81,15 @@ fun NetworkCheckScreen(vm: AppViewModel) {
 @Composable
 private fun CheckRow(n: Int, c: CheckResult) {
     val (mark, colour) = when (c.state) {
-        CheckState.OK -> "✓" to Palette.teal
-        CheckState.WARN -> "!" to Palette.gold
+        CheckState.OK -> "✓" to Palette.accent
+        CheckState.WARN -> "!" to Palette.live
         CheckState.FAIL -> "✕" to Palette.danger
         CheckState.RUNNING -> "…" to Palette.accent
         CheckState.SKIPPED -> "–" to Palette.muted
         CheckState.PENDING -> "$n" to Palette.muted
     }
     Row(
-        Modifier.fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().background(Palette.panel, Palette.shape).padding(horizontal = 18.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).background(colour.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {

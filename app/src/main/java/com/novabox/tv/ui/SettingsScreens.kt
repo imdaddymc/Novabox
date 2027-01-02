@@ -32,6 +32,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,7 +67,7 @@ import kotlinx.coroutines.launch
 /** The parts of Settings, in the order they are listed. App updates stays first (2.9.1). */
 enum class SettingsSection(val label: String) {
     UPDATES("App updates"), PROFILES("Portal profiles"), SYNC("Sync and backup"), ACCOUNT("Account"),
-    CATEGORIES("Categories"), START("Starting up"), PICTURE("Picture and playback"), SUBTITLES("Subtitles"),
+    CATEGORIES("Categories"), START("Starting up"), COLOURS("Colours"), PICTURE("Picture and playback"), SUBTITLES("Subtitles"),
     NETWORK("Network"), DEVELOPER("Developer tools"),
 }
 
@@ -98,7 +101,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 val on = s == vm.settingsSection
                 FocusSurface(
                     onClick = { vm.settingsSection = s; entry.enter(s) }, onFocus = { vm.settingsSection = s },
-                    selected = on, focusedScale = 1.03f, shape = RoundedCornerShape(50), container = Color.Transparent,
+                    selected = on, focusedScale = 1.03f, shape = Palette.buttonShape, container = Color.Transparent,
                     modifier = Modifier.fillMaxWidth().categoryItem(cf, i, on),
                 ) { _ ->
                     Text(s.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp, maxLines = 1,
@@ -109,12 +112,12 @@ fun SettingsScreen(vm: AppViewModel) {
         Box(Modifier.weight(1f).fillMaxHeight().backToCategory(cf).contentEntry(entry)) {
             // The profiles are a list of their own; every other section is one scrolling page.
             if (vm.settingsSection == SettingsSection.PROFILES) Column(Modifier.fillMaxSize()) {
-                SectionTitle("PORTAL PROFILES")
+                SectionTitle("Portal profiles")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
                     items(profiles, key = { it.id }) { p ->
                         val active = p.id == vm.activeProfile?.id
                         Column(
-                            Modifier.fillMaxWidth().background(if (active) Palette.accent.copy(alpha = 0.15f) else Palette.bg2, RoundedCornerShape(22.dp)).padding(18.dp),
+                            Modifier.fillMaxWidth().background(if (active) Palette.selected else Palette.panel, Palette.shape).padding(18.dp),
                         ) {
                             Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
                                 Text(p.name.ifBlank { "Unnamed profile" } + if (active) "  · active" else "", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -134,7 +137,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             } else androidx.compose.runtime.key(vm.settingsSection) {
                 Column(
-                    Modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.bg2, RoundedCornerShape(22.dp))
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.panel, Palette.shape)
                         .verticalScroll(rememberScrollState()).padding(22.dp)
                 ) {
                     when (vm.settingsSection) {
@@ -142,7 +145,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         SettingsSection.PROFILES -> {}
                         SettingsSection.SYNC -> SyncSection(vm)
                         SettingsSection.ACCOUNT -> {
-                            SectionTitle("ACCOUNT")
+                            SectionTitle("Account")
                             val acc = vm.account
                             if (acc == null) Text("No account details from this portal", color = Palette.muted, fontSize = 14.sp)
                             else (listOf("Plan ends" to planEndLine(acc.endsAt)) + acc.fields.take(10)).forEach { (k, v) ->
@@ -152,23 +155,24 @@ fun SettingsScreen(vm: AppViewModel) {
                                 }
                             }
                             Spacer(Modifier.height(20.dp))
-                            SectionTitle("DEVICE")
+                            SectionTitle("Device")
                             vm.client?.let {
                                 Text("Serial: ${it.serial}", fontSize = 13.sp, color = Palette.muted)
                             }
                             Text("Channels loaded: ${vm.channels.size}", fontSize = 13.sp, color = Palette.muted)
                         }
                         SettingsSection.CATEGORIES -> {
-                            SectionTitle("CATEGORIES")
+                            SectionTitle("Categories")
                             Text("Hide the categories you never use, and put the rest in your own order.", fontSize = 13.sp, color = Palette.muted)
                             Spacer(Modifier.height(10.dp))
                             NovaButton("Hide or reorder categories", { vm.push(Route.EditCategories(com.novabox.tv.data.CategorySection.LIVE)) }, icon = Icons.Filled.Edit)
                         }
                         SettingsSection.START -> StartSection()
+                        SettingsSection.COLOURS -> ColoursSection()
                         SettingsSection.PICTURE -> PictureSection()
                         SettingsSection.SUBTITLES -> SubtitleSection()
                         SettingsSection.NETWORK -> {
-                            SectionTitle("NETWORK")
+                            SectionTitle("Network")
                             Text("Tests the TV's connection, your provider's server and a live stream, then says what to fix.", fontSize = 13.sp, color = Palette.muted)
                             Spacer(Modifier.height(10.dp))
                             NovaButton("Run network check", { vm.push(Route.NetworkCheck) }, icon = Icons.Filled.Refresh)
@@ -178,7 +182,7 @@ fun SettingsScreen(vm: AppViewModel) {
                             NovaButton("Playback log", { vm.push(Route.PlaybackLog) }, icon = Icons.Filled.Info)
                         }
                         SettingsSection.DEVELOPER -> {
-                            SectionTitle("DEVELOPER TOOLS")
+                            SectionTitle("Developer tools")
                             Text(
                                 if (vm.devTools) "Unlocked. The Debrid tab (wrench icon) plays films and episodes from your own Real-Debrid account."
                                 else "Unlock to add a Debrid tab for playing films and episodes from your own Real-Debrid account.",
@@ -193,7 +197,7 @@ fun SettingsScreen(vm: AppViewModel) {
                             )
                             if (vm.devTools) {
                                 Spacer(Modifier.height(20.dp))
-                                SectionTitle("VPN APP")
+                                SectionTitle("VPN app")
                                 LaunchedEffect(Unit) { while (true) { vm.refreshVpn(); kotlinx.coroutines.delay(5000) } }
                                 Text(
                                     when {
@@ -201,7 +205,7 @@ fun SettingsScreen(vm: AppViewModel) {
                                         vm.vpnOn -> "${vm.vpnApp!!.name} · a VPN is on."
                                         else -> "${vm.vpnApp!!.name} · no VPN is on right now."
                                     },
-                                    fontSize = 13.sp, color = if (vm.vpnApp != null && vm.vpnOn) Palette.teal else Palette.muted,
+                                    fontSize = 13.sp, color = if (vm.vpnApp != null && vm.vpnOn) Palette.accent else Palette.muted,
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 vm.vpnApp?.let { a ->
@@ -234,7 +238,7 @@ private fun SyncSection(vm: AppViewModel) {
     val s by AppGraph.sync.status.collectAsState()
     var typing by remember { mutableStateOf<String?>(null) } // "code" or "server"
     var text by remember { mutableStateOf("") }
-    SectionTitle("SYNC AND BACKUP")
+    SectionTitle("Sync and backup")
     if (s.code.isEmpty()) {
         Text("Keep favourites, watchlist, Continue watching, profiles and settings the same on this TV, Lodestar Web and other TVs. The code is your backup too: enter it on a new TV to get everything back.", fontSize = 13.sp, color = Palette.muted)
         Spacer(Modifier.height(10.dp))
@@ -279,11 +283,48 @@ private fun SyncSection(vm: AppViewModel) {
 }
 
 /** Settings → Starting up. */
+/** The colour schemes (2.15). OK on one changes the whole app at once, this page included. */
+@Composable
+private fun ColoursSection() {
+    val picked = Schemes.of(AppGraph.settings.scheme.collectAsState().value)
+    SectionTitle("Colours")
+    Text("Press OK on one to use it everywhere in Lodestar.", fontSize = 13.sp, color = Palette.muted, modifier = Modifier.padding(bottom = 12.dp))
+    Schemes.all.forEach { s ->
+        FocusSurface({ AppGraph.settings.pickScheme(s.id) }, Modifier.fillMaxWidth().padding(bottom = 10.dp), selected = s == picked, focusedScale = 1.02f) { f ->
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SchemeSample(s)
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(s.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(s.about, fontSize = 13.sp, color = if (f) Palette.onFocusMuted else Palette.muted)
+                }
+                if (s == picked) androidx.tv.material3.Icon(Icons.Filled.Check, "In use", Modifier.padding(start = 10.dp, end = 4.dp).size(24.dp))
+            }
+        }
+    }
+}
+
+/** A tiny screen in the scheme's colours: the menu, a highlighted poster and two others. */
+@Composable
+private fun SchemeSample(s: Scheme) {
+    Row(
+        Modifier.size(104.dp, 58.dp).clip(RoundedCornerShape(6.dp)).background(s.bg).border(1.dp, s.muted.copy(alpha = 0.5f), RoundedCornerShape(6.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(20.dp).fillMaxHeight().background(s.panel).padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(s.mark, s.muted, s.muted).forEach { Box(Modifier.size(10.dp, 6.dp).background(it, RoundedCornerShape(2.dp))) }
+        }
+        Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val corner = RoundedCornerShape((s.posterCorner.value / 3).dp)
+            listOf(s.focus, s.raised, s.raised).forEach { Box(Modifier.weight(1f).height(32.dp).background(it, corner)) }
+        }
+    }
+}
+
 @Composable
 private fun StartSection() {
     val st = AppGraph.settings
     var start by remember { mutableStateOf(START_TABS.firstOrNull { it.name == st.startTab } ?: HomeTab.LIVE) }
-    SectionTitle("STARTING UP")
+    SectionTitle("Starting up")
     NovaButton("Open on: ${start.label}", {
         start = START_TABS[(START_TABS.indexOf(start) + 1) % START_TABS.size]; st.startTab = start.name
     }, icon = Icons.Filled.Check)
@@ -312,7 +353,7 @@ private fun PictureSection() {
     var variant by remember { mutableStateOf(st.bestVariant) }
     var skip by remember { mutableStateOf(st.skipIntros) }
     var preview by remember { mutableStateOf(st.livePreview) }
-    SectionTitle("PICTURE AND PLAYBACK")
+    SectionTitle("Picture and playback")
     @Composable fun toggle(label: String, on: Boolean, note: String, flip: () -> Unit) {
         NovaButton("$label: ${if (on) "On" else "Off"}", flip, icon = if (on) Icons.Filled.Check else Icons.Filled.Close)
         Text(note, fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
@@ -353,7 +394,7 @@ private fun SubtitleSection() {
     var pass by remember { mutableStateOf(st.openSubsPassword) }
     var typing by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
-    SectionTitle("SUBTITLES")
+    SectionTitle("Subtitles")
     NovaButton("Subtitle size: ${sizes[size]}", { size = (size + 1) % sizes.size; st.subtitleSize = size }, icon = Icons.Filled.Check)
     Text("Subtitles that a channel sends as pictures keep their own size.", fontSize = 12.sp, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
     NovaButton(if (key.isBlank()) "Add OpenSubtitles key" else "OpenSubtitles key: saved", { text = key; typing = "key" }, icon = Icons.Filled.Edit)
@@ -392,7 +433,7 @@ internal fun planEndLine(endsAt: Long?, now: Long = System.currentTimeMillis()):
 private fun UpdatesSection(vm: AppViewModel) {
     val installError by com.novabox.tv.data.Updater.installError.collectAsState()
     LaunchedEffect(installError) { installError?.let { vm.updateInstallFailed(it); com.novabox.tv.data.Updater.installError.value = null } }
-    SectionTitle("APP UPDATES")
+    SectionTitle("App updates")
     Text("Lodestar ${com.novabox.tv.data.Updater.currentVersion}", fontSize = 14.sp)
     Spacer(Modifier.height(6.dp))
     val s = vm.update
@@ -452,7 +493,7 @@ fun UpdateReadyDialog(vm: AppViewModel) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = { vm.postponeReadyUpdate() }) {
-        Column(Modifier.width(520.dp).background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
+        Column(Modifier.width(520.dp).background(Palette.panel, Palette.shape).padding(28.dp)) {
             Text("Lodestar $version is ready", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text("It downloaded automatically. Install it now? Lodestar closes to update; your profiles and favourites are kept.", fontSize = 14.sp, color = Palette.muted)
@@ -470,7 +511,7 @@ fun ConfirmDialog(title: String, onYes: () -> Unit, onNo: () -> Unit, yesLabel: 
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onNo) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp)) {
+        Column(Modifier.background(Palette.panel, Palette.shape).padding(28.dp)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = RowGap) {
@@ -486,7 +527,7 @@ fun InfoDialog(message: String, onDismiss: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(460.dp)) {
+        Column(Modifier.background(Palette.panel, Palette.shape).padding(28.dp).width(460.dp)) {
             Text(message, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))
             NovaButton("OK", onDismiss, Modifier.focusRequester(fr), primary = true)
@@ -505,7 +546,7 @@ fun VpnPickerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(found) { if (found != null) { kotlinx.coroutines.delay(50); runCatching { fr.requestFocus() } } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.background(Palette.bg2, RoundedCornerShape(22.dp)).padding(28.dp).width(460.dp)) {
+        Column(Modifier.background(Palette.panel, Palette.shape).padding(28.dp).width(460.dp)) {
             Text("Choose your VPN app", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
@@ -631,7 +672,7 @@ fun ProfileEditScreen(vm: AppViewModel, initial: Profile?, firstRun: Boolean) {
                         Text(row.label, fontSize = 15.sp, color = Palette.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                             items(row.options) { (value, label) ->
-                                FocusSurface(onClick = { p = row.set(p, value) }, selected = row.get(p) == value, shape = RoundedCornerShape(50)) { _ ->
+                                FocusSurface(onClick = { p = row.set(p, value) }, selected = row.get(p) == value, shape = Palette.buttonShape) { _ ->
                                     Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), fontSize = 14.sp)
                                 }
                             }
@@ -678,7 +719,7 @@ private fun FieldRow(label: String, value: String, hint: String, modifier: Modif
             Text(label, fontSize = 15.sp, modifier = Modifier.width(200.dp), color = if (focused) Palette.onFocusMuted else Palette.muted)
             Text(
                 value.ifBlank { hint }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (value.isBlank()) (if (focused) Color(0xFF6A7390) else Palette.muted.copy(alpha = 0.6f)) else Color.Unspecified,
+                color = if (value.isBlank()) (if (focused) Palette.onFocusMuted else Palette.muted.copy(alpha = 0.6f)) else Color.Unspecified,
                 fontWeight = if (value.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
             )
         }

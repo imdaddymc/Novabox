@@ -132,6 +132,14 @@ private fun <T> readList(prefs: android.content.SharedPreferences, key: String, 
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val schemeNow = kotlinx.coroutines.flow.MutableStateFlow(prefs.getString(SCHEME, null).orEmpty())
+    /** The colour scheme's id (see ui/Theme.kt), "" until one is picked. Every screen follows it at once, also when a sync brings a new one. */
+    val scheme: kotlinx.coroutines.flow.StateFlow<String> = schemeNow
+    fun pickScheme(id: String) { prefs.edit().putString(SCHEME, id).apply() }
+    // Kept in a field: the preferences only hold listeners weakly.
+    private val schemeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+        if (key == SCHEME || key == null) schemeNow.value = p.getString(SCHEME, null).orEmpty()
+    }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
     var bufferSeconds: Int
         get() = prefs.getInt("buffer", 3)
         set(v) { prefs.edit().putInt("buffer", v).apply() }
@@ -250,6 +258,7 @@ class SettingsStore(context: Context) {
         set(v) { prefs.edit().putString("openSubsPassword", v).apply() }
 
     companion object {
+        const val SCHEME = "scheme"
         const val SUBS_OFF = "off"
         /** Changed by tests only. */
         internal var builtInSubsKey = com.novabox.tv.BuildConfig.SUBS_KEY

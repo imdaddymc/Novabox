@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,17 +91,17 @@ fun ReminderPopup(visible: Boolean, onWatch: (Reminder) -> Unit, onClosed: () ->
             }
             val fmt = rememberTimeFormat()
             Row(
-                Modifier.widthIn(min = 460.dp, max = 680.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF1B2440)).padding(18.dp)
+                Modifier.widthIn(min = 460.dp, max = 680.dp).clip(Palette.shape).background(Palette.panel).border(1.5.dp, Palette.muted, Palette.shape).padding(18.dp)
                     .onBackKey { close(n) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Logo(n.channel.logo, n.channel.name, 64.dp)
                 Column(Modifier.padding(start = 18.dp, end = 8.dp).weight(1f, fill = false)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.NotificationsActive, null, Modifier.padding(end = 6.dp).width(16.dp), tint = Palette.teal)
+                        Icon(Icons.Filled.NotificationsActive, null, Modifier.padding(end = 6.dp).width(16.dp), tint = Palette.accent)
                         Text(
                             if (n.start > System.currentTimeMillis()) "STARTING AT ${fmt.format(Date(n.start))}" else "STARTING NOW",
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.teal,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.accent,
                         )
                     }
                     Text(n.title, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

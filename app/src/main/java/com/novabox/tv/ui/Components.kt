@@ -119,7 +119,10 @@ fun FocusSurface(
         if (filled) Box(Modifier.matchParentSize().drawBehind {
             if (glow.value > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), focusColour, alpha = glow.value)
         })
-        content(focused)
+        // From the same state as the highlight: the Surface misses focus that arrives while a screen is opening.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.tv.material3.LocalContentColor provides if (focused && filled) Palette.onFocus else Palette.text,
+        ) { content(focused) }
         // The ring round a poster, over its artwork's margin.
         if (!filled) Box(Modifier.matchParentSize().drawBehind {
             if (glow.value > 0f) {

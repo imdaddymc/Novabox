@@ -90,8 +90,9 @@ fun FocusSurface(
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Palette.selected else container,
-            contentColor = Palette.text,
+            // Our own [focused] too: the Surface misses a focus that arrives while its screen is still opening.
+            containerColor = if (focused && filled) Palette.focus else if (selected) Palette.selected else container,
+            contentColor = if (focused && filled) Palette.onFocus else Palette.text,
             focusedContainerColor = if (filled) Palette.focus else Color.Transparent,
             focusedContentColor = if (filled) Palette.onFocus else Palette.text,
             pressedContainerColor = if (filled) Palette.focus else Color.Transparent,

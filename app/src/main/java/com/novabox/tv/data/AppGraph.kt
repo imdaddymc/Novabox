@@ -47,6 +47,11 @@ object AppGraph {
         val app = context.applicationContext
         appContext = app
         PlaybackLog.init(app)
+        // Posters, logos and stills (2.16): kept on the TV whatever the provider's server says about keeping them,
+        // since a poster's address changes when the picture does; new ones fade in.
+        coil.Coil.setImageLoader(coil.ImageLoaderFactory {
+            coil.ImageLoader.Builder(app).okHttpClient { Net.client().build() }.respectCacheHeaders(false).crossfade(150).build()
+        })
         profiles = ProfileStore(app)
         favorites = FavoritesStore(app)
         watchlist = WatchlistStore(app)

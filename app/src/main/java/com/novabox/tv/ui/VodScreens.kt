@@ -409,6 +409,8 @@ internal fun rememberContentEntry(currentKey: () -> Any?): ContentEntry {
 internal fun Modifier.contentEntry(e: ContentEntry): Modifier =
     this.focusRequester(e.requester).onFocusChanged { e.hasFocus = it.hasFocus }.focusGroup()
 
+/** How long you have to stay on a title before its stream is looked up. */
+private const val LOOK_AHEAD_MS = 600L
 private const val CONTINUE = "__continue"
 internal const val NEW_EPISODES = "__new_episodes"
 
@@ -605,7 +607,7 @@ fun portalNext(item: VodItem, seasonId: String, ep: Int): suspend (String) -> Pl
         s == null -> null
         ei >= 0 && ei + 1 < s.episodes.size -> episodeRequest(item, s, s.episodes[ei + 1])
         else -> seasons.getOrNull(si + 1)?.let { n -> n.episodes.firstOrNull()?.let { episodeRequest(item, n, it) } }
-    }
+    }?.also { n -> runCatching { AppGraph.client?.prepare(n.cmd) } }
 }
 
 /** Remembers seasons shown on a details page for [portalNext]. */
@@ -758,12 +760,11 @@ private fun VodGrid(
     val spot = remember(list) { GridSpot() }
     val gridReq = remember { FocusRequester() }
     LaunchedEffect(kind, cat, view) {
-        // A category that failed before is asked for again each time it's opened (2.13).
-        if (!searching && list.items.isEmpty()) { if (list.error != null) vm.retry(kind, cat, view) else vm.loadMore(kind, cat, view) }
         if (vm.restoreFocus) {
             vm.restoreFocus = false
             if (list.lastOpened >= 0) spot.focus(state, list.lastOpened.coerceAtMost(shown.lastIndex))
         }
+        if (!searching) vm.openList(kind, cat, view)
     }
     if (searching) LaunchedEffect(toResults, list, list.loading, shown.isEmpty()) {
         if (!toResults || list.loading) return@LaunchedEffect
@@ -774,6 +775,8 @@ private fun VodGrid(
         }
         onResults(false)
     }
+    // The portal's posters took the place of the saved ones under the remote (2.16): stay on the same title.
+    LaunchedEffect(list, list.moved) { if (list.moved > 0 && shown.isNotEmpty()) spot.focus(state, list.lastOpened.coerceIn(0, shown.lastIndex)) }
     // "Couldn't load": the button stays put while it tries, then hands focus to the first new title.
     val retryReq = remember { FocusRequester() }
     var retryFrom by remember(list) { mutableIntStateOf(-1) }
@@ -820,6 +823,8 @@ private fun VodGrid(
                 when {
                     searching && query.isEmpty() -> if (kind == VodKind.MOVIE) "Press OK to search only the movies" else "Press OK to search only the series"
                     list.loading -> if (searching) "Searching…" else "Loading…"
+                    // Not asked for yet: you may only be passing.
+                    !searching && list.page == 0 && list.hasMore -> "Loading…"
                     searching -> if (kind == VodKind.MOVIE) "No movies found for “$query”" else "No series found for “$query”"
                     view.letter != null -> "No titles starting with ${view.letter} here"
                     else -> "Nothing in this category"
@@ -828,7 +833,7 @@ private fun VodGrid(
             return@Column
         }
         LazyVerticalGrid(
-            modifier = Modifier.focusRequester(gridReq).gridSpot(spot, state) { list.lastOpened.coerceAtMost(shown.lastIndex) },
+            modifier = Modifier.onFocusChanged { list.focused = it.hasFocus }.focusRequester(gridReq).gridSpot(spot, state) { list.lastOpened.coerceAtMost(shown.lastIndex) },
             columns = GridCells.Fixed(5),
             state = state,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -836,7 +841,7 @@ private fun VodGrid(
             contentPadding = PaddingValues(8.dp),
         ) {
             itemsIndexed(shown, key = { i, it -> "${it.id}-$i" }) { index, item ->
-                if (index >= shown.size - 12) LaunchedEffect(shown.size) { more() }
+                if (index >= shown.size - 12) LaunchedEffect(shown.size, list.page) { more() }
                 PosterCard(
                     title = item.name,
                     poster = item.poster,
@@ -873,10 +878,19 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     LaunchedEffect(vm.seasons) { rememberSeasons(item, vm.seasons) }
     val playFocus = remember { FocusRequester() }
     val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Looked up while you read (2.16), so Play has less to wait for: a film's better copies, the next episode's file.
+    LaunchedEffect(item.id, next?.first?.cmd) {
+        val client = AppGraph.client ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(LOOK_AHEAD_MS)
+        val query = com.novabox.tv.data.Variants.queryFor(item)
+        runCatching { if (query != null) client.filmsNamed(query) else next?.first?.cmd?.let { client.prepare(it) } }
+    }
     // Season order (2.6.3): newest first or from season 1, remembered for every show.
     var latestFirst by remember { mutableStateOf(AppGraph.settings.seasonsLatestFirst) }
+    // The season picked, by its id: saved seasons can be joined by a new one while the page is open (2.16).
+    var pickedId by remember(item.id) { mutableStateOf<String?>(null) }
     // Index into vm.seasons (always oldest first); -1 until picked = the first season shown.
-    var pickedSeason by remember(item.id) { mutableIntStateOf(-1) }
+    val pickedSeason = vm.seasons.indexOfFirst { it.id == pickedId }
     val seasonIdx = if (pickedSeason in vm.seasons.indices) pickedSeason else if (latestFirst) vm.seasons.lastIndex.coerceAtLeast(0) else 0
     // The buttons sit in a lazy list that may not be laid out on the first frame: try again for a few frames.
     LaunchedEffect(Unit) {
@@ -915,10 +929,10 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val currentWatch by androidx.compose.runtime.rememberUpdatedState(watch)
-    LaunchedEffect(resumes, vm.seasons, vm.episodeFocus) {
+    LaunchedEffect(resumes, vm.seasons.isNotEmpty(), vm.episodeFocus) {
         if (vm.episodeFocus != item.id || vm.seasons.isEmpty() || resumes == 0) return@LaunchedEffect
         val (si, ep) = lastEpisodeSpot(currentWatch.values, item, vm.seasons) ?: return@LaunchedEffect
-        pickedSeason = si
+        pickedId = vm.seasons[si].id
         targetEp = ep
         revealSeason++
         androidx.compose.runtime.withFrameNanos { }
@@ -1051,7 +1065,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                     SeasonOrderButton(latestFirst) {
                                         latestFirst = !latestFirst
                                         AppGraph.settings.seasonsLatestFirst = latestFirst
-                                        pickedSeason = -1
+                                        pickedId = null
                                         scope.launch { seasonRow.scrollToItem(0) }
                                     }
                                 }
@@ -1059,7 +1073,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                     val s = vm.seasons[i]
                                     // How much of the season is watched (2.3): "8/16", or ✓ when all of it is.
                                     val seen = s.episodes.count { ep -> watch[WatchEntry.episodeKey(item, s, ep)]?.watched == true }
-                                    FocusSurface(onClick = { pickedSeason = i }, onFocus = { pickedSeason = i }, selected = i == seasonIdx,
+                                    FocusSurface(onClick = { pickedId = s.id }, onFocus = { pickedId = s.id }, selected = i == seasonIdx,
                                         modifier = if (i == seasonIdx) Modifier.focusRequester(selectedPill) else Modifier, shape = Palette.buttonShape) { f ->
                                         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(s.name, fontSize = 15.sp)
@@ -1105,6 +1119,13 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                     if (i >= 0 && (seen == null || seen.offset < 0 || seen.offset + seen.size > info.viewportEndOffset)) epState.scrollToItem((i - 1).coerceAtLeast(0))
                                     runCatching { aboutView.bringIntoView() }
                                 }
+                                // Stopping on an episode looks its file up ahead of OK (2.16); moving along the row asks for nothing.
+                                LaunchedEffect(season.id, shownEp, rowFocused) {
+                                    val ep = shownEp
+                                    if (!rowFocused || ep == null) return@LaunchedEffect
+                                    kotlinx.coroutines.delay(LOOK_AHEAD_MS)
+                                    runCatching { AppGraph.client?.prepare(season.cmdFor(ep)) }
+                                }
                                 // ▲ from the buttons below returns to the episode you were on.
                                 val epSpot = remember(item.id, season.id) { GridSpot() }
                                 // The focused card grows: stop short of the row's edges so its border isn't cut off.
@@ -1119,7 +1140,7 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
                                             modifier = Modifier.spotItem(epSpot, ep == shownEp).then(if (ep == jumpEp) Modifier.focusRequester(targetFocus) else Modifier),
                                             onClick = { onPlay(episodeRequest(item, season, ep)) },
                                             focusedScale = 1.08f,
-                                            onFocus = { shownEp = ep; epMoves++ },
+                                            onFocus = { shownEp = ep; epMoves++; pickedId = season.id },
                                         ) { f ->
                                             val length = episodeLength(season.episodeMinutes[ep], w, item.duration)
                                             if (withPictures) EpisodePicture(ep, episodePictures(season, ep, vm.seasons.size, online), item.name, w, length, f)

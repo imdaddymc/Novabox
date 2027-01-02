@@ -101,7 +101,9 @@ class EpisodeTracker(context: Context) {
         /** Looks up every followed show on the portal and posts a card for each with new episodes. */
         suspend fun checkAll(client: StalkerClient, profileId: String) {
             for (show in followed()) {
-                val seasons = runCatching { client.seasons(show) }.getOrNull() ?: continue
+                val (seasons, whole) = runCatching { client.allSeasons(show, atOnce = 2) }.getOrNull() ?: continue
+                // So the page a "new episode" card opens already has it.
+                if (whole && show.episodes.isEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Saved.saveSeasons(client, show, seasons) }
                 AppGraph.episodes.update(profileId, show, seasons)?.let(Notices::post)
                 delay(300)
             }

@@ -138,7 +138,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 private val PauseIcon = materialIcon(name = "Pause") {
@@ -415,7 +414,7 @@ class PlayerActivity : ComponentActivity() {
         val direct = (req as? PlayRequest.Live)?.direct == true || (req as? PlayRequest.Vod)?.direct == true
         val headers = if (direct) mapOf("User-Agent" to com.novabox.tv.data.FreeTv.USER_AGENT)
             else AppGraph.client?.playbackHeaders().orEmpty()
-        val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+        val http = com.novabox.tv.data.Net.client().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
         val dataSource = OkHttpDataSource.Factory(http)
             .setUserAgent(headers["User-Agent"])
             .setDefaultRequestProperties(headers - "User-Agent")
@@ -1375,17 +1374,17 @@ class PlayerActivity : ComponentActivity() {
 
     /**
      * Best version, for films: asks the portal for the film's name and keeps better-quality copies of
-     * it (same name and year, "4K" or "FHD" in the title), best first. Gives up after 4 s so a slow
+     * it (same name and year, "4K" or "FHD" in the title), best first. The film's page has usually asked
+     * already (2.16). Gives up after 4 s so a slow
      * search never holds up playback.
      */
     private suspend fun betterFilmCopies(req: PlayRequest.Vod): List<com.novabox.tv.data.VodItem> {
         val item = req.item ?: return emptyList()
-        if (!AppGraph.settings.bestVariant || req.episode != null || item.kind != com.novabox.tv.data.VodKind.MOVIE) return emptyList()
-        if (req.cmd != item.cmd) return emptyList()
+        if (req.episode != null || req.cmd != item.cmd) return emptyList()
         val client = AppGraph.client ?: return emptyList()
-        val query = com.novabox.tv.data.Variants.searchKey(item.name).takeIf { it.length >= 2 } ?: return emptyList()
+        val query = com.novabox.tv.data.Variants.queryFor(item) ?: return emptyList()
         val found = kotlinx.coroutines.withTimeoutOrNull(4000) {
-            runCatching { client.vodPage(com.novabox.tv.data.VodKind.MOVIE, "*", 1, query).items }.getOrNull()
+            runCatching { client.filmsNamed(query) }.getOrNull()
         } ?: return emptyList()
         return com.novabox.tv.data.Variants.betterFilms(item, found, variantMaxRank(client.profile.resolution))
     }

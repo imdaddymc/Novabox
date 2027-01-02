@@ -16,9 +16,11 @@ import com.novabox.tv.data.EpgEntry
 import com.novabox.tv.data.Genre
 import com.novabox.tv.data.PlayRequest
 import com.novabox.tv.data.Profile
+import com.novabox.tv.data.Saved
 import com.novabox.tv.data.Season
 import com.novabox.tv.data.VodItem
 import com.novabox.tv.data.VodKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface Route {
@@ -71,6 +74,26 @@ class VodList {
     var hasMore by mutableStateOf(true)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** Showing the posters saved last time (2.16), until the portal's own first page takes their place. */
+    var saved by mutableStateOf(false)
+    internal var looked = false
+    /** The remote is on a poster; [moved] then counts the times the posters changed under it. */
+    var focused = false
+    var moved by mutableStateOf(0)
+
+    /** The portal's first page: takes the place of saved posters, keeping the poster you're on. */
+    fun firstPage(fresh: List<VodItem>) {
+        if (!saved) { items.addAll(fresh); return }
+        saved = false
+        if (items.size == fresh.size && items.indices.all { items[it].id == fresh[it].id }) {
+            fresh.forEachIndexed { i, v -> if (items[i] != v) items[i] = v }
+            return
+        }
+        val on = items.getOrNull(lastOpened)?.id
+        items.clear(); items.addAll(fresh)
+        if (on != null) lastOpened = fresh.indexOfFirst { it.id == on }.takeIf { it >= 0 } ?: lastOpened.coerceAtMost(fresh.lastIndex)
+        if (focused) moved++
+    }
 }
 
 class AppViewModel : ViewModel() {
@@ -188,6 +211,7 @@ class AppViewModel : ViewModel() {
         selectedGenre = null; selectedCategory.clear()
         connectJob?.cancel()
         keepAliveJob?.cancel()
+        guideSaver?.cancel(); guideSaver = null; savedGuideAt.clear()
         episodeJob?.cancel(); planJob?.cancel(); com.novabox.tv.data.Notices.clear()
         sectionJobs.values.forEach { it.cancel() }; sectionJobs.clear(); sectionText.clear(); sectionQuery.clear()
         searchJob?.cancel(); searching = false
@@ -195,8 +219,12 @@ class AppViewModel : ViewModel() {
         val c = StalkerClient(p)
         AppGraph.client = c
         categoriesFresh.clear()
+        connectJob = viewModelScope.launch {
+        // Logging in and reading the saved lists go on together, off the main thread so the splash keeps moving (2.16).
+        val login = async { runCatching { c.login() } }
+        savedGuide = launch { restoreGuide(c) }
         // Saved lists open the app straight away; the portal is asked for fresh ones in the background.
-        val saved = ListCache.load(p)
+        val saved = withContext(Dispatchers.IO) { ListCache.load(p) }
         if (saved != null) {
             genres = saved.genres; channels = saved.channels
             AppGraph.channels = channels; AppGraph.genres = genres
@@ -207,9 +235,8 @@ class AppViewModel : ViewModel() {
             backStack.clear()
             backStack.add(Route.Home)
         }
-        connectJob = viewModelScope.launch {
             try {
-                c.login()
+                login.await().getOrThrow()
                 liveLoading = saved == null
                 // A failed child of async would cancel this whole coroutine and crash the app, even with
                 // the await wrapped, so each call catches its own errors (portals often fail one of them).
@@ -330,6 +357,30 @@ class AppViewModel : ViewModel() {
 
     /** When each channel's guide row was last asked for. */
     private val guideAsked = mutableMapOf<String, Long>()
+    /** Rows from the guide saved on the TV (2.16), and when each had been asked for. */
+    private val savedGuideAt = mutableMapOf<String, Long>()
+    private var savedGuide: Job? = null
+    private var guideSaver: Job? = null
+
+    /** Last time's guide, so its rows are there at once; [loadGuide] still asks for the ones that are old or nearly used up. */
+    private suspend fun restoreGuide(c: StalkerClient) {
+        val rows = withContext(Dispatchers.IO) { Saved.guide(c.profile) }
+        if (client !== c) return
+        rows.forEach { (id, r) -> if (epg[id] == null) { epg[id] = r.second; savedGuideAt[id] = r.first } }
+    }
+
+    /** Saves the guide a little after rows arrive: once for a whole screen of them. */
+    private fun saveGuideSoon() {
+        val p = client?.profile ?: return
+        if (guideSaver?.isActive == true) return
+        guideSaver = viewModelScope.launch {
+            delay(GUIDE_SAVE_MS)
+            val rows = (savedGuideAt + guideAsked).entries.sortedByDescending { it.value }
+                .mapNotNull { (id, at) -> epg[id]?.takeIf { it.isNotEmpty() }?.let { id to (at to it) } }.take(GUIDE_SAVE_MAX).toMap()
+            withContext(Dispatchers.IO) { Saved.saveGuide(p, rows) }
+        }
+    }
+
     private val guideLimit = kotlinx.coroutines.sync.Semaphore(4)
 
     /** The full-screen TV guide is open (over the Live tab), showing [guideGenre]'s channels. */
@@ -342,7 +393,7 @@ class AppViewModel : ViewModel() {
 
     /** Fetches the guide again for [list]'s channels (the guide's refresh button). */
     fun refreshGuide(list: List<Channel>) {
-        list.forEach { guideAsked.remove(it.id) }
+        list.forEach { guideAsked.remove(it.id); savedGuideAt.remove(it.id) }
         list.take(60).forEach { loadGuide(it) }
     }
 
@@ -399,6 +450,10 @@ class AppViewModel : ViewModel() {
         if (asked != null && !guideStale(epg[c.id], asked, at)) return
         guideAsked[c.id] = at
         viewModelScope.launch {
+            savedGuide?.join()
+            savedGuideAt.remove(c.id)?.let { t ->
+                if (at - t < GUIDE_KEEP_MS && !guideStale(epg[c.id], t, at)) { guideAsked[c.id] = t; return@launch }
+            }
             var list: List<EpgEntry>? = null
             var why: String? = null
             for (wait in GUIDE_RETRY_WAITS) {
@@ -413,6 +468,7 @@ class AppViewModel : ViewModel() {
             if (list != null) {
                 guideFailed.remove(c.id); guideError.remove(c.id)
                 epg[c.id] = list
+                saveGuideSoon()
             } else {
                 guideFailed.add(c.id)
                 guideError[c.id] = why ?: "no answer"
@@ -439,6 +495,14 @@ class AppViewModel : ViewModel() {
         /** A guide row's tries: wait before each (ms). */
         val GUIDE_RETRY_WAITS = longArrayOf(0L, 5_000L, 15_000L)
         const val GUIDE_TRY_MS = 20_000L
+        /** A guide row saved this recently is shown without asking for it again. */
+        const val GUIDE_KEEP_MS = 2 * 3_600_000L
+        const val GUIDE_SAVE_MS = 10_000L
+        const val GUIDE_SAVE_MAX = 300
+        /** How long you have to stay on a category before it is fetched: passing one asks for nothing (2.16). */
+        const val SETTLE_MS = 250L
+        /** A show's episodes fetched this recently aren't asked for again when its page opens. */
+        const val SEASONS_KEEP_MS = 10 * 60_000L
 
         /** Whether a guide row asked for at [asked] is due another look: it ends within 3 hours, or was empty. */
         internal fun guideStale(row: List<EpgEntry>?, asked: Long, now: Long): Boolean {
@@ -587,7 +651,7 @@ class AppViewModel : ViewModel() {
         val l = if (cat == SEARCH) sectionList(kind) else list(kind, cat, view)
         if (l.loading) return
         l.hasMore = true
-        if (cat == SEARCH) loadSearch(kind, sectionQuery[kind].orEmpty()) else loadMore(kind, cat, view)
+        if (cat == SEARCH) loadSearch(kind, sectionQuery[kind].orEmpty()) else loadMore(kind, cat, view, first = true)
     }
 
     /** Sort and letter per category ("kind/cat"); sort starts from the last one picked. */
@@ -598,10 +662,36 @@ class AppViewModel : ViewModel() {
         AppGraph.settings.categorySortAz = v.az
     }
 
-    fun loadMore(kind: VodKind, cat: String, view: VodView = VodView()) {
+    /**
+     * A category was moved to (2.16): its saved posters show at once, and the portal is asked only if you stay.
+     * Call from the page, so that moving on cancels it.
+     */
+    suspend fun openList(kind: VodKind, cat: String, view: VodView = VodView()) {
         val l = list(kind, cat, view)
-        if (l.loading || !l.hasMore) return
+        if (l.items.isNotEmpty() && !l.saved) return
+        val p = client?.profile
+        if (!l.looked && view.letter == null && p != null) {
+            val saved = withContext(Dispatchers.IO) { Saved.posters(p, savedKey(kind, cat, view)) }
+            l.looked = true
+            if (saved.isNotEmpty() && l.items.isEmpty()) { l.items.addAll(saved); l.saved = true }
+        }
+        delay(SETTLE_MS)
+        // A category that failed before is asked for again each time it's opened (2.13).
+        if (l.error != null) retry(kind, cat, view) else loadMore(kind, cat, view, first = true)
+    }
+
+    private fun savedKey(kind: VodKind, cat: String, view: VodView) = "$kind/$cat${view.suffix}"
+
+    private fun savePosters(p: Profile, key: String, items: List<VodItem>) {
+        viewModelScope.launch(Dispatchers.IO) { Saved.savePosters(p, key, items) }
+    }
+
+    /** [first]: the page itself is asking, not the grid nearing its end, which saved posters don't count for. */
+    fun loadMore(kind: VodKind, cat: String, view: VodView = VodView(), first: Boolean = false) {
+        val l = list(kind, cat, view)
+        if (l.loading || !l.hasMore || (l.saved && !first)) return
         l.loading = true
+        val profile = client?.profile
         if (cat == ADDED) { loadRecentlyAdded(kind, l); return }
         val letter = view.letter
         viewModelScope.launch {
@@ -619,7 +709,10 @@ class AppViewModel : ViewModel() {
                     skipped++
                     page = fetch(page.page + 1)
                 }
-                l.items.addAll(page.items)
+                if (l.page == 0) {
+                    l.firstPage(page.items)
+                    if (letter == null && profile != null) savePosters(profile, savedKey(kind, cat, view), page.items)
+                } else l.items.addAll(page.items)
                 l.page = page.page
                 l.hasMore = page.hasMore && page.fetched > 0 && !page.pastLetter(letter, view.az)
                 l.error = null
@@ -659,8 +752,10 @@ class AppViewModel : ViewModel() {
                 }
                 // Nothing at all because the portal didn't answer is a failure, not an empty list.
                 if (sources.all { it.isEmpty() }) failure?.let { throw it }
-                l.items.clear()
-                l.items.addAll(newestFirst(sources, ADDED_MAX))
+                val newest = newestFirst(sources, ADDED_MAX)
+                if (!l.saved) l.items.clear()
+                l.firstPage(newest)
+                savePosters(c.profile, savedKey(kind, ADDED, VodView()), newest)
                 l.error = null
             } catch (e: Throwable) {
                 l.error = e.message ?: "no answer"
@@ -690,12 +785,23 @@ class AppViewModel : ViewModel() {
         seasonsFailed = false
         seasonsLoading = item.kind == VodKind.SERIES
         if (item.kind != VodKind.SERIES) return
+        val c = client
         seasonsJob = viewModelScope.launch {
-            val got = runCatching { client?.seasons(item) }
+            // The episodes as they were last time show at once (2.16), while the portal is asked what has changed.
+            val kept = if (c != null && item.episodes.isEmpty()) withContext(Dispatchers.IO) { Saved.seasons(c, item) } else null
+            if (kept != null) {
+                seasons = kept.second
+                seasonsLoading = false
+                if (System.currentTimeMillis() - kept.first < SEASONS_KEEP_MS) return@launch
+            }
+            val got = runCatching { c?.allSeasons(item) }
             ensureActive()
-            seasons = got.getOrNull() ?: emptyList()
-            seasonsFailed = got.isFailure
+            val (fresh, whole) = got.getOrNull() ?: (emptyList<Season>() to false)
+            // An answer with parts missing doesn't replace a full list.
+            if ((kept == null || (whole && fresh.isNotEmpty())) && fresh != seasons) seasons = fresh
+            seasonsFailed = got.isFailure && seasons.isEmpty()
             seasonsLoading = false
+            if (c != null && whole && fresh.isNotEmpty() && item.episodes.isEmpty()) withContext(Dispatchers.IO) { Saved.saveSeasons(c, item, fresh) }
         }
     }
 

@@ -57,7 +57,7 @@ import kotlin.math.sin
 @Composable
 fun SplashScreen(status: String? = null) {
     val intro = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { intro.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { intro.animateTo(1f, tween(400, easing = FastOutSlowInEasing)) }
     val spin = rememberInfiniteTransition(label = "dial")
     val sweep by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
     val scheme = Palette.scheme

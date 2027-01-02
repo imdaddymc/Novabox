@@ -98,7 +98,6 @@ import com.novabox.tv.ui.reminderRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** Most pictures on screen at once. */
@@ -193,7 +192,7 @@ class MultiViewActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     private fun buildPlayer(t: Tile): ExoPlayer {
         val headers = if (direct) mapOf("User-Agent" to FreeTv.USER_AGENT) else AppGraph.client?.playbackHeaders().orEmpty()
-        val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
+        val http = com.novabox.tv.data.Net.client().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
         val ds = OkHttpDataSource.Factory(http).setUserAgent(headers["User-Agent"]).setDefaultRequestProperties(headers - "User-Agent")
         // Several decoders at once: fall back to another decoder rather than fail when the box runs short.
         val renderers = DefaultRenderersFactory(applicationContext).setEnableDecoderFallback(true)

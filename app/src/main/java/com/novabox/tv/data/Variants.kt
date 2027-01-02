@@ -46,6 +46,10 @@ object Variants {
         return lead.takeIf { it.length >= 3 } ?: baseName(name)
     }
 
+    /** What to search for to find better copies of [item], or null when that isn't wanted: it's off in Settings, or not a film. */
+    fun queryFor(item: VodItem): String? =
+        if (!AppGraph.settings.bestVariant || item.kind != VodKind.MOVIE) null else searchKey(item.name).takeIf { it.length >= 2 }
+
     /** A short word for a copy's quality, for messages: "4K", "FHD", "HD", "SD", or "". */
     fun label(name: String): String = when (rank(name)) {
         50 -> "4K"; 40 -> "Full HD"; 30 -> "HD"; 10 -> "SD"; else -> ""

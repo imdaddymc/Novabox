@@ -1,0 +1,9 @@
+# What Android compiles as it installs an update (2.16), so the first scrolls after one aren't slow.
+# The libraries bring rules of their own for Compose; these add Lodestar's own code and the libraries that bring none.
+HSPLcom/novabox/tv/**->**(**)**
+Lcom/novabox/tv/**;
+HSPLandroidx/tv/material3/**->**(**)**
+Landroidx/tv/material3/**;
+HSPLcoil/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**

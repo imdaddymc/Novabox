@@ -10,6 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -45,10 +47,13 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-private const val SPLASH_MS = 1800L
+/** The splash goes as soon as there is something to show (2.16), but never as a mere flash. */
+private const val SPLASH_MIN_MS = 500L
+private const val SPLASH_MAX_MS = 1800L
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private suspend fun splashGone() { androidx.compose.runtime.snapshotFlow { splashIntro }.first { !it } }
     /** The splash always shows for a moment at launch; keys pressed meanwhile would move focus unseen underneath. */
     private var splashIntro by androidx.compose.runtime.mutableStateOf(true)
     /** What to reopen once connected, read at a fresh start. */
@@ -96,12 +101,18 @@ class MainActivity : ComponentActivity() {
                         onClosed = { vm.refocus++ },
                     )
                     Toast(vm)
-                    // Shown for SPLASH_MS at launch. A slower first connection then carries on with the same look (Connecting).
-                    LaunchedEffect(Unit) { delay(SPLASH_MS); splashIntro = false }
+                    // Gone once the saved lists are in. A slower first connection carries on with the same look (Connecting).
+                    LaunchedEffect(Unit) {
+                        delay(SPLASH_MIN_MS)
+                        kotlinx.coroutines.withTimeoutOrNull(SPLASH_MAX_MS - SPLASH_MIN_MS) {
+                            androidx.compose.runtime.snapshotFlow { vm.route }.first { it !is Route.Connecting }
+                        }
+                        splashIntro = false
+                    }
                     homePick?.let { p ->
                         LaunchedEffect(p) {
                             resumeAtStart = null
-                            if (splashIntro) delay(SPLASH_MS)
+                            splashGone()
                             val e = vm.openPick(p)
                             if (e != null) openContinue(vm, e, ::play)
                             homePick = null
@@ -111,7 +122,7 @@ class MainActivity : ComponentActivity() {
                     if (resumeAtStart != null) LaunchedEffect(Unit) {
                         val saved = resumeAtStart ?: return@LaunchedEffect
                         resumeAtStart = null
-                        delay(SPLASH_MS)
+                        splashGone()
                         val home = kotlinx.coroutines.withTimeoutOrNull(30_000) {
                             androidx.compose.runtime.snapshotFlow { vm.route }.first { it == Route.Home }
                         } ?: return@LaunchedEffect
@@ -126,7 +137,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = splashIntro, enter = fadeIn(), exit = fadeOut(androidx.compose.animation.core.tween(450)),
+                        visible = splashIntro, enter = fadeIn(), exit = fadeOut(androidx.compose.animation.core.tween(250)),
                     ) { SplashScreen() }
                 }
             }
@@ -147,8 +158,9 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Unit) {
     val route = vm.route
     BackHandler(enabled = vm.backStack.size > 1) { vm.pop() }
-    AnimatedContent(targetState = route, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "route") { r ->
-        when (r) {
+    // The page left goes at once and the new one fades in (2.16): two pages drawn over each other made slow TVs stutter.
+    AnimatedContent(targetState = route, transitionSpec = { EnterTransition.None togetherWith ExitTransition.None }, label = "route") { r ->
+        Box(Modifier.fillMaxSize().then(if (r == Route.Connecting) Modifier else Modifier.appear(r))) { when (r) {
             Route.Connecting -> Connecting(vm)
             Route.Home -> HomeScreen(vm, onPlay, onExit)
             is Route.Details -> DetailsScreen(vm, r.item, onPlay)
@@ -157,7 +169,7 @@ private fun AppRoot(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () 
             Route.NetworkCheck -> NetworkCheckScreen(vm)
             Route.PlaybackLog -> PlaybackLogScreen()
             is Route.EditCategories -> EditCategoriesScreen(vm, r.section)
-        }
+        } }
     }
 }
 

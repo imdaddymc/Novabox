@@ -41,7 +41,6 @@ import com.novabox.tv.data.AppGraph
 import com.novabox.tv.data.Channel
 import com.novabox.tv.data.PlayRequest
 import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,7 +54,7 @@ object PreviewPlayer {
     @OptIn(UnstableApi::class)
     fun get(context: android.content.Context): ExoPlayer = player ?: run {
         val headers = AppGraph.client?.playbackHeaders().orEmpty()
-        val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).followRedirects(true).build()
+        val http = com.novabox.tv.data.Net.client().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).followRedirects(true).build()
         val ds = OkHttpDataSource.Factory(http).setUserAgent(headers["User-Agent"]).setDefaultRequestProperties(headers - "User-Agent")
         ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ds))

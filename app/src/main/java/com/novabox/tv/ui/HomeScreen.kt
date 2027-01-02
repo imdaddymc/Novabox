@@ -47,7 +47,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
@@ -128,11 +130,17 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         return
     }
 
-    val railWidth by androidx.compose.animation.core.animateDpAsState(if (railOpen) 236.dp else RAIL_ICONS, label = "rail")
+    // The page beside the menu is laid out once, where it ends up, and slides there (2.16). It used to be laid out
+    // again on every step of the way. The menu keeps its full width until it has finished folding.
+    val railWidth = if (railOpen) RAIL_OPEN else RAIL_ICONS
+    val railEdge = sliding(railWidth)
+    val folding by remember { androidx.compose.runtime.derivedStateOf { railEdge.value > RAIL_ICONS } }
     Row(Modifier.fillMaxSize()) {
         // ---- The tab menu. Folded, it is a strip of icons, so the page you're on still shows (2.15).
         Column(
-            Modifier.width(railWidth).fillMaxHeight().clipToBounds()
+            Modifier.width(railWidth).fillMaxHeight()
+                .drawWithContent { clipRect(right = railEdge.value.toPx()) { this@drawWithContent.drawContent() } }
+                .wrapContentWidth(Alignment.Start, unbounded = true).width(if (railOpen || folding) RAIL_OPEN else RAIL_ICONS)
                 .background(Palette.panel)
                 .onFocusChanged {
                     tabsFocused = it.hasFocus; vm.tabsHaveFocus = it.hasFocus
@@ -190,7 +198,7 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
         }
         UpdateReadyDialog(vm)
         Box(
-            Modifier.weight(1f).fillMaxHeight()
+            Modifier.weight(1f).fillMaxHeight().slideTo(railWidth, railEdge)
                 .padding(start = if (railOpen) 28.dp else 24.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
                 .onFocusChanged { if (it.hasFocus) railOpen = false }
                 // ◀ with nothing further left inside the tab opens the menu on the tab you're on.
@@ -205,7 +213,8 @@ fun HomeScreen(vm: AppViewModel, onPlay: (PlayRequest) -> Unit, onExit: () -> Un
                         }
                     }
                 }
-                .focusGroup(),
+                .focusGroup()
+                .appear(vm.tab),
         ) {
             val needsPortal = vm.tab in setOf(HomeTab.LIVE, HomeTab.MOVIES, HomeTab.SERIES)
             if (needsPortal && vm.client == null) {
@@ -241,6 +250,7 @@ private fun NoPortalMessage(vm: AppViewModel) {
 
 /** The folded tab menu: icons only, clear of the edge some TVs cut off. */
 private val RAIL_ICONS = 88.dp
+private val RAIL_OPEN = 236.dp
 
 @Composable
 private fun Clock() {

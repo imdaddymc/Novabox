@@ -5,15 +5,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 
 open class PortalException(msg: String) : Exception(msg)
@@ -37,7 +40,7 @@ data class LinkProblem(val reason: String, val accountWide: Boolean = true)
  */
 class StalkerClient(val profile: Profile) {
 
-    private val http = OkHttpClient.Builder()
+    private val http = Net.client()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -226,11 +229,12 @@ class StalkerClient(val profile: Profile) {
     private suspend fun call(params: Map<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]
         if (!loggedIn) login()
+        val used = token
         try {
             rawCall(params, job)
         } catch (e: AuthExpired) {
-            loggedIn = false
-            token = ""
+            // Several requests at once can all be told the session ended: only the first logs in again (2.16).
+            synchronized(this@StalkerClient) { if (token == used) { loggedIn = false; token = "" } }
             login()
             rawCall(params, job)
         }
@@ -470,56 +474,64 @@ class StalkerClient(val profile: Profile) {
      * Seasons of a show. Newer portals nest them under the item; shows listed under Movies are asked
      * for through the VOD section, and seasons without an episode list get their episodes fetched.
      */
-    suspend fun seasons(item: VodItem): List<Season> {
-        if (item.episodes.isNotEmpty()) return listOf(Season(item.id, "Episodes", item.cmd, item.episodes))
+    suspend fun seasons(item: VodItem): List<Season> = allSeasons(item).first
+
+    /**
+     * [seasons], and whether every part of them arrived. Seasons are asked for together (2.16), with never
+     * more than [atOnce] requests on their way.
+     */
+    suspend fun allSeasons(item: VodItem, atOnce: Int = SEASON_REQUESTS): Pair<List<Season>, Boolean> {
+        if (item.episodes.isNotEmpty()) return listOf(Season(item.id, "Episodes", item.cmd, item.episodes)) to true
+        val limit = Semaphore(atOnce)
         val types = if (item.source == VodKind.MOVIE) listOf("vod", "series") else listOf("series", "vod")
         for (t in types) {
-            val found = runCatching { seasonsFrom(t, item) }.getOrDefault(emptyList())
-            if (found.isNotEmpty()) return found
+            val missing = AtomicBoolean(false)
+            val found = runCatching { seasonsFrom(t, item, limit, missing) }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) return found to !missing.get()
         }
-        return emptyList()
+        return emptyList<Season>() to false
     }
 
-    private suspend fun seasonsFrom(type: String, item: VodItem): List<Season> {
+    private suspend fun seasonsFrom(type: String, item: VodItem, limit: Semaphore, missing: AtomicBoolean): List<Season> = coroutineScope {
         val js = call(
             mapOf(
                 "type" to type, "action" to "get_ordered_list", "movie_id" to item.id, "season_id" to "0",
                 "episode_id" to "0", "category" to item.categoryId.removePrefix(VOD_PREFIX).ifBlank { "*" }, "sortby" to "added", "p" to "1",
             )
-        ).optJSONObject("js") ?: return emptyList()
-        val a = js.optJSONArray("data") ?: return emptyList()
+        ).optJSONObject("js") ?: return@coroutineScope emptyList()
+        val a = js.optJSONArray("data") ?: return@coroutineScope emptyList()
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         // A portal that ignores movie_id sends its whole catalogue back; only keep rows that look like seasons.
         val looksLikeSeasons = rows.isNotEmpty() && rows.none { it.optString("id") == item.id } && rows.all { r ->
             r.optJSONArray("series")?.length()?.let { it > 0 } == true || r.optBoolean("is_season") || r.optString("is_season") == "1" ||
                 r.optString("name").contains("season", ignoreCase = true) || r.optString("id").contains(':')
         }
-        if (!looksLikeSeasons) return emptyList()
-        return rows.sortedBy { it.optString("season_number").toIntOrNull() ?: Int.MAX_VALUE }.mapIndexedNotNull { i, o ->
+        if (!looksLikeSeasons) return@coroutineScope emptyList()
+        rows.sortedBy { it.optString("season_number").toIntOrNull() ?: Int.MAX_VALUE }.mapIndexed { i, o -> async {
             val sid = o.optString("id")
             val number = o.optString("season_number").toIntOrNull()
             val name = number?.let { "Season $it" } ?: o.optString("name").ifBlank { "Season ${i + 1}" }
             val listed = o.optJSONArray("series")?.let { s -> (0 until s.length()).map { s.optInt(it) } }.orEmpty().filter { it > 0 }
-            if (listed.isNotEmpty()) return@mapIndexedNotNull Season(sid, name, o.optString("cmd"), listed)
+            if (listed.isNotEmpty()) return@async Season(sid, name, o.optString("cmd"), listed)
             val minutes = mutableMapOf<Int, Int>()
             val texts = mutableMapOf<Int, EpisodeText>()
-            val eps = runCatching { episodesOf(type, item, sid, minutes, texts) }.getOrDefault(emptyList())
+            val eps = runCatching { episodesOf(type, item, sid, limit, missing, minutes, texts) }.getOrElse { missing.set(true); emptyList() }
             if (eps.isEmpty()) null
             else Season(sid, name, o.optString("cmd"), eps.map { it.first }, eps.associate { it.first to it.second }, minutes.toMap(), texts.toMap())
-        }
+        } }.awaitAll().filterNotNull()
     }
 
     /** Episodes listed one by one under a season: (episode number, play command). */
     private suspend fun episodesOf(
-        type: String, item: VodItem, seasonId: String,
+        type: String, item: VodItem, seasonId: String, limit: Semaphore, missing: AtomicBoolean,
         minutes: MutableMap<Int, Int> = mutableMapOf(), texts: MutableMap<Int, EpisodeText> = mutableMapOf(),
     ): List<Pair<Int, String>> {
-        suspend fun page(p: Int): JSONObject? = call(
+        suspend fun page(p: Int): JSONObject? = limit.withPermit { call(
             mapOf(
                 "type" to type, "action" to "get_ordered_list", "movie_id" to item.id, "season_id" to seasonId,
                 "episode_id" to "0", "category" to item.categoryId.removePrefix(VOD_PREFIX).ifBlank { "*" }, "sortby" to "added", "p" to "$p",
             )
-        ).optJSONObject("js")
+        ) }.optJSONObject("js")
 
         // Portals send 14 episodes a page, and daily shows run to hundreds of episodes (one had 739).
         // The first page gives the total; the rest are fetched a few at a time in parallel.
@@ -535,7 +547,7 @@ class StalkerClient(val profile: Profile) {
         if (perPage > 0 && total > perPage) {
             val pages = ((total + perPage - 1) / perPage).coerceAtMost(MAX_EPISODE_PAGES)
             for (chunk in (2..pages).chunked(6)) {
-                val got = coroutineScope { chunk.map { p -> async { runCatching { page(p) }.getOrNull() } }.awaitAll() }
+                val got = coroutineScope { chunk.map { p -> async { runCatching { page(p) }.onFailure { missing.set(true) }.getOrNull() } }.awaitAll() }
                 got.forEach { collect(it) }
                 if (got.all { it?.optJSONArray("data")?.length() == 0 }) break
             }
@@ -608,6 +620,34 @@ class StalkerClient(val profile: Profile) {
     /** The play command of an episode whose files are listed separately: the best-quality video file. */
     /** [pick] 0 is the best-quality file, 1 the next, and so on (a TV that can't play one may play another). */
     private suspend fun episodeFileCmd(ref: String, pick: Int = 0): String {
+        val ranked = episodeFiles(ref)
+        if (ranked.isEmpty()) throw PortalException("The portal has no video file for this episode")
+        return ranked.getOrNull(pick) ?: throw PortalException("No other file for this episode")
+    }
+
+    /** Episode files and film copies looked up ahead of Play (2.16), each kept for [AHEAD_MS]. */
+    private val files = ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private val copies = ConcurrentHashMap<String, Pair<Long, List<VodItem>>>()
+    private val filesLock = Mutex()
+    private val copiesLock = Mutex()
+    private fun <T> Map<String, Pair<Long, T>>.recent(key: String): T? = this[key]?.takeIf { System.currentTimeMillis() - it.first < AHEAD_MS }?.second
+
+    /** Looks up an episode's video file before it is played, so Play has one request less to wait for. */
+    suspend fun prepare(cmd: String) {
+        if (cmd.startsWith(EPISODE_PREFIX)) episodeFiles(cmd)
+    }
+
+    /** Films the portal's search finds for [query]. Play waits for a lookup the film's page has already begun rather than starting another. */
+    suspend fun filmsNamed(query: String): List<VodItem> = copies.recent(query) ?: copiesLock.withLock {
+        copies.recent(query) ?: vodPage(VodKind.MOVIE, "*", 1, query).items.also { copies[query] = System.currentTimeMillis() to it }
+    }
+
+    /** The play commands of an episode's video files, best quality first. */
+    private suspend fun episodeFiles(ref: String): List<String> = files.recent(ref) ?: filesLock.withLock {
+        files.recent(ref) ?: fetchFiles(ref).also { if (it.isNotEmpty()) files[ref] = System.currentTimeMillis() to it }
+    }
+
+    private suspend fun fetchFiles(ref: String): List<String> {
         val (type, movie, season, episode, cat) = ref.removePrefix(EPISODE_PREFIX).split('|').let { it + List(5) { "" } }
         val js = call(
             mapOf(
@@ -618,21 +658,22 @@ class StalkerClient(val profile: Profile) {
         val a = js?.optJSONArray("data") ?: JSONArray()
         val files = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
             .filter { it.optString("cmd").let { c -> c.isNotBlank() && c != "null" } && it.optString("file_type", "video") == "video" }
-        val ranked = files.sortedByDescending { it.optString("quality").toIntOrNull() ?: 0 }
-        if (ranked.isEmpty()) throw PortalException("The portal has no video file for this episode")
-        val best = ranked.getOrNull(pick) ?: throw PortalException("No other file for this episode")
-        return best.optString("cmd")
+        return files.sortedByDescending { it.optString("quality").toIntOrNull() ?: 0 }.map { it.optString("cmd") }
     }
 
     /** [withSeries] false leaves out the episode number (some portals hand back a broken link for a file with it). */
     suspend fun vodLink(cmd0: String, episode: Int? = null, withSeries: Boolean = true, filePick: Int = 0): String {
         val cmd = if (cmd0.startsWith(EPISODE_PREFIX)) episodeFileCmd(cmd0, filePick) else cmd0
-        return createLink(
+        return try { createLink(
             mapOf(
                 "type" to "vod", "action" to "create_link", "cmd" to cmd, "series" to (episode?.takeIf { withSeries }?.toString() ?: ""),
                 "forced_storage" to "", "disable_ad" to "0", "download" to "0", "force_ch_link_check" to "0",
             )
-        )
+        ) } catch (e: Exception) {
+            // A file looked up earlier may have moved since: the next try asks again.
+            files.remove(cmd0)
+            throw e
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -658,6 +699,10 @@ class StalkerClient(val profile: Profile) {
         /** How long the first refusal holds off new link requests; doubles each time, up to the max. */
         const val REFUSAL_WAIT_MS = 30_000L
         const val REFUSAL_MAX_WAIT_MS = 5 * 60_000L
+        /** How many requests a show's page may have on their way at once (one long season already used six). */
+        const val SEASON_REQUESTS = 6
+        /** How long a lookup made ahead of Play is trusted. */
+        const val AHEAD_MS = 10 * 60_000L
         /** A failed login isn't repeated for this long. */
         const val LOGIN_RETRY_MS = 20_000L
 

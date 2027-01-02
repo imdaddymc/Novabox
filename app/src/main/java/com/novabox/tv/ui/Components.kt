@@ -34,6 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -73,18 +79,25 @@ fun FocusSurface(
     container: Color = Palette.raised,
     /** Holding OK. */
     onLongClick: (() -> Unit)? = null,
-    /** False for cards that show their own highlight (the ring round a poster). */
+    /** False for posters: the highlight is a ring round the artwork. */
     filled: Boolean = true,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // The highlight fades in and out (2.16). It is only drawn, never laid out: nothing is composed again for it.
+    val glow = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val focusColour = Palette.focus
     val bar = selected && Palette.scheme.bar
     val barColour = Palette.accent
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.onFocusChanged {
-            focused = it.isFocused
+            if (focused != it.isFocused) {
+                focused = it.isFocused
+                scope.launch { glow.animateTo(if (it.isFocused) 1f else 0f, tween(if (it.isFocused) Motion.FOCUS_IN_MS else Motion.FOCUS_OUT_MS)) }
+            }
             if (it.isFocused) onFocus?.invoke()
         },
         shape = ClickableSurfaceDefaults.shape(shape),
@@ -92,9 +105,9 @@ fun FocusSurface(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Palette.selected else container,
             contentColor = Palette.text,
-            focusedContainerColor = if (filled) Palette.focus else Color.Transparent,
+            focusedContainerColor = if (!filled) Color.Transparent else if (selected) Palette.selected else container,
             focusedContentColor = if (filled) Palette.onFocus else Palette.text,
-            pressedContainerColor = if (filled) Palette.focus else Color.Transparent,
+            pressedContainerColor = if (!filled) Color.Transparent else if (selected) Palette.selected else container,
             pressedContentColor = if (filled) Palette.onFocus else Palette.text,
         ),
         border = ClickableSurfaceDefaults.border(
@@ -103,7 +116,18 @@ fun FocusSurface(
             focusedBorder = if (filled) Border(BorderStroke(2.dp, Palette.focus), shape = shape) else Border.None,
         ),
     ) {
+        if (filled) Box(Modifier.matchParentSize().drawBehind {
+            if (glow.value > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), focusColour, alpha = glow.value)
+        })
         content(focused)
+        // The ring round a poster, over its artwork's margin.
+        if (!filled) Box(Modifier.matchParentSize().drawBehind {
+            if (glow.value > 0f) {
+                val w = 3.dp.toPx()
+                val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width - w, (size.width - 10.dp.toPx()) * 1.5f + 10.dp.toPx() - w), layoutDirection, this)
+                translate(w / 2, w / 2) { drawOutline(outline, focusColour, alpha = glow.value, style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
+            }
+        })
         if (bar && !focused) Box(Modifier.matchParentSize().drawBehind {
             // Down the left of a list row, along the bottom of a button.
             val w = 3.dp.toPx()
@@ -220,7 +244,7 @@ fun PosterCard(
     FocusSurface(onClick = onClick, modifier = modifier, shape = ring, focusedScale = 1.05f, onFocus = onFocus, onLongClick = onLongClick, container = Color.Transparent, filled = false) { focused ->
         Column {
             Box(
-                Modifier.then(if (focused) Modifier.border(3.dp, Palette.focus, ring) else Modifier).padding(5.dp)
+                Modifier.padding(5.dp)
                     .fillMaxWidth().aspectPoster().clip(art).background(Palette.raised),
                 contentAlignment = Alignment.Center,
             ) {

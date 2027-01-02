@@ -1,6 +1,6 @@
 {
   "name": "lodestar-web",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "description": "Lodestar in a web browser: Stalker portal player with Chromecast casting",
   "private": true,
   "main": "server.js",

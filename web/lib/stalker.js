@@ -319,18 +319,20 @@ class StalkerClient {
     };
   }
 
+  /** { seasons, whole }; whole is false when the portal didn't answer for some of them, so episodes may be missing. */
   async seasons(item) {
     if (item.episodes && item.episodes.length) {
-      return [{ id: item.id, name: 'Episodes', cmd: item.cmd, episodes: item.episodes.map((n) => ({ n, cmd: item.cmd, series: n })) }];
+      return { seasons: [{ id: item.id, name: 'Episodes', cmd: item.cmd, episodes: item.episodes.map((n) => ({ n, cmd: item.cmd, series: n })) }], whole: true };
     }
     const types = item.source === 'movie' ? ['vod', 'series'] : ['series', 'vod'];
     for (const t of types) {
-      try { const found = await this.seasonsFrom(t, item); if (found.length) return found; } catch {}
+      const miss = { any: false };
+      try { const seasons = await this.seasonsFrom(t, item, miss); if (seasons.length) return { seasons, whole: !miss.any }; } catch {}
     }
-    return [];
+    return { seasons: [], whole: false };
   }
 
-  async seasonsFrom(type, item) {
+  async seasonsFrom(type, item, miss) {
     const cat = String(item.categoryId || '').replace(VOD_PREFIX, '') || '*';
     const r = await this.call({ type, action: 'get_ordered_list', movie_id: item.id, season_id: '0', episode_id: '0', category: cat, sortby: 'added', p: '1' });
     const rows = r.js && Array.isArray(r.js.data) ? r.js.data : [];
@@ -348,29 +350,31 @@ class StalkerClient {
       const listed = Array.isArray(o.series) ? o.series.map(Number).filter((n) => n > 0) : [];
       if (listed.length) { out.push({ id: sid, name, cmd: o.cmd, episodes: listed.map((n) => ({ n, cmd: o.cmd, series: n })) }); continue; }
       let eps = [];
-      try { eps = await this.episodesOf(type, item, sid); } catch {}
+      try { eps = await this.episodesOf(type, item, sid, miss); } catch { miss.any = true; }
       if (eps.length) out.push({ id: sid, name, cmd: o.cmd, episodes: eps });
     }
     return out;
   }
 
-  async episodesOf(type, item, seasonId) {
+  async episodesOf(type, item, seasonId, miss) {
     const cat = String(item.categoryId || '').replace(VOD_PREFIX, '');
     const page = async (p) => {
       const r = await this.call({ type, action: 'get_ordered_list', movie_id: item.id, season_id: seasonId, episode_id: '0', category: cat || '*', sortby: 'added', p: String(p) });
       return r.js && typeof r.js === 'object' ? r.js : null;
     };
     const first = await page(1);
-    if (!first) return [];
+    if (!first) { miss.any = true; return []; }
     const rows = [...(first.data || [])];
     const perPage = (first.data || []).length;
     const total = parseInt(first.total_items, 10) || 0;
     if (perPage > 0 && total > perPage) {
       const pages = Math.min(Math.ceil(total / perPage), MAX_EPISODE_PAGES);
+      if (pages * perPage < total) miss.any = true;
       for (let s = 2; s <= pages; s += 6) {
         const chunk = [];
         for (let p = s; p < s + 6 && p <= pages; p++) chunk.push(page(p).catch(() => null));
         const got = await Promise.all(chunk);
+        if (got.some((js) => !js)) miss.any = true;
         got.forEach((js) => js && Array.isArray(js.data) && rows.push(...js.data));
         if (got.every((js) => !js || !js.data || !js.data.length)) break;
       }

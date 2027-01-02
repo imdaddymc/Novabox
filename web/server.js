@@ -11,9 +11,10 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { Readable } = require('stream');
 const sync = require('./lib/sync');
+const { Tvs } = require('./lib/tv');
 const { StalkerClient, PortalRefused, normalizeMac, defaultSerial, defaultDeviceId, defaultUserAgent } = require('./lib/stalker');
 
-const VERSION = '1.2.0';
+const VERSION = '1.4.0';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD = process.env.LODESTAR_PASSWORD || '';
@@ -182,6 +183,24 @@ setInterval(() => {
   for (const [k, s] of streams) if (now - s.used > 12 * 3600e3) streams.delete(k);
 }, 600e3).unref();
 
+// Providers' links stop working after a while (HTTP 403), also in the middle of a programme. Then a new one is
+// asked for, and whoever is reading the stream never knows. Gives up for a minute after a few useless ones.
+function renewLink(s) {
+  if (!s.renew) return Promise.resolve(false);
+  if (s.renewing) return s.renewing;
+  if (s.renewTries >= 4 && Date.now() - s.renewedAt < 60e3) return Promise.resolve(false);
+  if (s.renewTries >= 4) s.renewTries = 0;
+  s.renewTries = (s.renewTries || 0) + 1;
+  s.renewing = s.renew().then((link) => {
+    if (!/^https?:\/\//i.test(link)) return false;
+    s.url = link;
+    log('stream', `got a new link from the portal (${hostOf(link)})`);
+    return true;
+  }).catch((e) => { log('stream', `no new link from the portal: ${String(e.message || e).split('\n')[0].slice(0, 120)}`); return false; })
+    .finally(() => { s.renewing = null; s.renewedAt = Date.now(); });
+  return s.renewing;
+}
+
 function streamType(url) {
   let u;
   try { u = new URL(url); } catch { return 'other'; }
@@ -212,6 +231,7 @@ async function relay(req, res, tok, rest) {
   const s = streams.get(tok);
   if (!s) return send(res, 404, 'Stream expired. Press play again.', cors);
   s.used = Date.now();
+  if (/CrKey/.test(req.headers['user-agent'] || '')) s.seen = true;
   let target = s.url;
   const m = /^u\/([A-Za-z0-9_-]+)/.exec(rest || '');
   if (m) target = unb64url(m[1]);
@@ -237,6 +257,14 @@ async function relay(req, res, tok, rest) {
       if (up2.ok) { s.headers = plain; up = up2; } else log('stream', `plain retry also HTTP ${up2.status} from ${hostOf(up2.url || target)}`);
     } catch {}
   }
+  if (!m && [401, 403, 404, 410].includes(up.status) && !ctrl.signal.aborted) {
+    const dead = target;
+    if (s.url !== dead || await renewLink(s)) {
+      target = s.url;
+      try { const again = await fetch(target, { headers, redirect: 'follow', signal: ctrl.signal }); up.body?.cancel().catch(() => {}); up = again; } catch {}
+    }
+  }
+  if (up.ok && !m) s.renewTries = 0;
   if (!up.ok) log('stream', `HTTP ${up.status} from ${hostOf(up.url || target)} (${up.headers.get('content-type') || 'no type'})`);
   const ct = up.headers.get('content-type') || '';
   const finalUrl = up.url || target;
@@ -319,7 +347,7 @@ function stopCast(tok) {
 const starting = new Map(); // token|mode -> promise, so two requests don't start two ffmpegs
 function startCast(tok, mode = '') {
   const c = casts.get(tok);
-  if (c && (!mode || c.mode === mode) && (c.proc.exitCode === null || !c.live)) return Promise.resolve(c);
+  if (c && (!mode || c.mode === mode) && !(c.live && c.over)) return Promise.resolve(c);
   const key = `${tok}|${mode}`;
   if (!starting.has(key)) starting.set(key, launchCast(tok, mode || 'copy').finally(() => starting.delete(key)));
   return starting.get(key);
@@ -342,13 +370,34 @@ async function launchCast(tok, mode) {
     ...(plan.seg === 'fmp4' ? ['-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4'] : []),
     '-hls_segment_filename', path.join(dir, plan.seg === 'fmp4' ? 'seg%05d.m4s' : 'seg%05d.ts'), path.join(dir, 'index.m3u8')];
   log('cast', `${plan.about}: ${plan.copy ? 'copying the video' : 'converting to H.264'} (${plan.seg})`);
-  const proc = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const c = { proc: null, dir, used: Date.now(), live, mode, seg: plan.seg, about: plan.about, copy: plan.copy, seen: false, going: false, over: false, tries: 0 };
   let err = '';
-  proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-  proc.on('error', (e) => { err += e.message; });
-  const c = { proc, dir, used: Date.now(), live, mode, seg: plan.seg, about: plan.about, copy: plan.copy, seen: false, err: () => err.replace(/https?:\/\/\S+/g, 'the stream') };
-  proc.on('exit', (code) => { if (code) log('cast', `ffmpeg stopped (${code}): ${c.err().trim().split('\n').pop() || ''}`); });
+  c.err = () => err.replace(/https?:\/\/\S+/g, 'the stream');
+  const run = (again) => {
+    // Carrying on: same playlist, next segment number, marked as a break so the TV expects a jump in time.
+    const flags = args.indexOf('-hls_flags');
+    const list = again ? args.map((x, i) => (i === flags + 1 ? `${x}+append_list+discont_start` : x)) : args;
+    const proc = c.proc = spawn(FFMPEG, list, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const began = Date.now();
+    err = '';
+    proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+    proc.on('error', (e) => { err += e.message; });
+    proc.on('close', async (code) => {
+      if (casts.get(tok) !== c) return;
+      if (code) log('cast', `ffmpeg stopped (${code}): ${c.err().trim().split('\n').pop() || ''}`);
+      if (Date.now() - began > 30e3) c.tries = 0;
+      // A film is simply done; a live channel isn't, so get a new link and go on while the TV still wants it.
+      if (!live || !c.going || ++c.tries > 6) { c.over = true; return; }
+      await new Promise((r) => setTimeout(r, c.tries === 1 ? 0 : 1000 * c.tries));
+      if (casts.get(tok) !== c) return;
+      await renewLink(s);
+      if (casts.get(tok) !== c) return;
+      log('cast', 'the channel dropped, carrying on');
+      run(true);
+    });
+  };
   casts.set(tok, c);
+  run(false);
   return c;
 }
 setInterval(() => {
@@ -363,8 +412,8 @@ async function castReady(c) {
     c.used = Date.now();
     let list = '';
     try { list = fs.readFileSync(p, 'utf8'); } catch {}
-    if ((list.match(/^seg/gm) || []).length >= 2 || /ENDLIST/.test(list)) return true;
-    if (c.proc.exitCode !== null) return false;
+    if ((list.match(/^seg/gm) || []).length >= 2 || /ENDLIST/.test(list)) return (c.going = true);
+    if (c.over) return false;
     await new Promise((r) => setTimeout(r, 200));
   }
   return false;
@@ -376,6 +425,8 @@ async function serveCast(req, res, tok, file) {
   const c = file === 'index.m3u8' ? await startCast(tok) : casts.get(tok);
   if (!c) return send(res, 404, 'Stream expired', cors);
   c.used = Date.now();
+  const str = streams.get(tok);
+  if (str && /CrKey/.test(req.headers['user-agent'] || '')) str.seen = true;
   if (!c.seen && /CrKey/.test(req.headers['user-agent'] || '')) { c.seen = true; log('cast', 'the Chromecast is fetching the stream'); }
   if (file === 'index.m3u8' && !await castReady(c)) return send(res, 502, `Could not repackage the stream: ${c.err().trim() || 'it sent no video in time'}`, cors);
   fs.readFile(path.join(c.dir, file), (e, data) => {
@@ -383,6 +434,52 @@ async function serveCast(req, res, tok, file) {
     res.writeHead(200, { ...cors, 'Content-Type': MIME[path.extname(file)], 'Cache-Control': 'no-store' });
     res.end(data);
   });
+}
+
+// ---------------------------------------------------------------- playing on a TV from here
+// For browsers without Google's Cast button (every browser on an iPhone): this server starts the cast itself,
+// on TVs in its own network. Only signed-in browsers get here.
+
+const tvs = new Tvs({ fixed: process.env.LODESTAR_TVS || '', log });
+
+async function tvPlay(req, body) {
+  const m = /^\/s\/([A-Za-z0-9_-]+)\//.exec(body.src || '');
+  const tok = m && m[1], s = tok && streams.get(tok);
+  if (!s) throw Object.assign(new Error('Stream expired. Press play again.'), { status: 404 });
+  const text = (x, n) => String(x || '').slice(0, n);
+  const live = s.live !== false;
+  const poster = /^https?:\/\//i.test(body.poster || '') ? body.poster : '';
+  const outside = (req.headers['x-forwarded-proto'] || '').includes('https') && /^[\w.:-]+$/.test(req.headers.host || '') ? `https://${req.headers.host}` : PUBLIC_URL;
+  const media = (url, type, seg) => ({
+    contentId: url, contentType: type, streamType: live ? 'LIVE' : 'BUFFERED',
+    metadata: { metadataType: 0, title: text(body.title, 200), subtitle: text(body.sub, 200), ...(poster ? { images: [{ url: poster }] } : {}) },
+    ...(seg ? { hlsSegmentFormat: seg, hlsVideoSegmentFormat: seg === 'fmp4' ? 'fmp4' : 'mpeg2_ts' } : {}),
+  });
+  // The TV fetches from this server: over the home network, or through the public address when it can't.
+  let works = ''; // the address the TV did fetch from, once it has
+  const way = (mode, out) => async (local) => {
+    const base = out ? outside : `http://${String(local).replace(/^::ffff:/, '')}:${PORT}`;
+    const where = out ? 'public address' : 'home network';
+    if (works && works !== where) return null;
+    s.seen = false;
+    const seen = () => { if (s.seen) works = where; return !!s.seen; };
+    const label = `${mode}, ${where}`;
+    if (mode === 'asis') return { media: media(`${base}${body.src}`, streamType(s.url) === 'webm' ? 'video/webm' : 'video/mp4'), seen, label };
+    const c = await startCast(tok, mode);
+    if (!c) throw new Error('Stream expired. Press play again.');
+    if (!await castReady(c)) throw new Error(`Could not repackage the stream: ${c.err().trim().split('\n').pop() || 'it sent no video in time'}`);
+    return { media: media(`${base}/cast/${tok}/index.m3u8`, 'application/x-mpegURL', c.seg), seen, label };
+  };
+  const plain = !live && ['mp4', 'm4v', 'mov', 'webm', ''].includes(streamType(s.url));
+  const modes = live ? ['copy', 'h264'] : plain ? ['asis', 'copy'] : ['copy'];
+  const ways = modes.flatMap((x) => [way(x, false), ...(outside ? [way(x, true)] : [])]);
+  // A locked phone can't keep the portal session awake, so that happens here.
+  const { client } = clientFor(req);
+  const keep = setInterval(() => client.keepAlive().catch(() => {}), 120e3);
+  const done = () => { clearInterval(keep); stopCast(tok); };
+  try {
+    await tvs.play(text(body.device, 100), { src: body.src, title: text(body.title, 200), live, startAt: Number(body.startAt) || 0 }, ways, done);
+  } catch (e) { done(); throw e; }
 }
 
 // ---------------------------------------------------------------- API
@@ -430,6 +527,17 @@ async function api(req, res, url) {
     if (!await castReady(c)) return send(res, 502, { error: `Could not repackage the stream: ${c.err().trim().split('\n').pop() || 'it sent no video in time'}` });
     return send(res, 200, { src: `/cast/${m[1]}/index.m3u8`, seg: c.seg, about: c.about, copy: c.copy });
   }
+  if (route === 'tv') {
+    const devices = HAS_FFMPEG ? await tvs.devices(url.searchParams.get('scan') === '1') : [];
+    return send(res, 200, { devices: devices.map(({ id, name, model }) => ({ id, name, model })), now: tvs.now() });
+  }
+  if (route === 'tv/now') return send(res, 200, { now: tvs.now() });
+  if (route === 'tv/play' && req.method === 'POST') { await tvPlay(req, await readJson(req)); return send(res, 200, { now: tvs.now() }); }
+  if (route === 'tv/control' && req.method === 'POST') {
+    const { action, value } = await readJson(req);
+    await tvs.control(action, value);
+    return send(res, 200, { now: tvs.now() });
+  }
   if (route === 'castseen') {
     const c = casts.get(url.searchParams.get('tok') || '');
     return send(res, 200, { seen: !!(c && c.seen) });
@@ -476,7 +584,7 @@ async function api(req, res, url) {
     case 'vod/seasons': {
       if (req.method !== 'POST') break;
       const item = await readJson(req);
-      return send(res, 200, { seasons: await c.seasons(item) });
+      return send(res, 200, await c.seasons(item));
     }
     case 'play': {
       if (req.method !== 'POST') break;
@@ -486,6 +594,7 @@ async function api(req, res, url) {
       if (!/^https?:\/\//i.test(link)) throw Object.assign(new Error(`The portal sent a link this app can't play: ${link.slice(0, 120)}`), { status: 502 });
       const tok = registerStream(link, c.playbackHeaders());
       streams.get(tok).live = kind === 'live';
+      streams.get(tok).renew = () => (kind === 'live' ? c.liveLink(cmd) : c.vodLink(cmd, episode));
       let type = streamType(link) || (kind === 'live' ? 'ts' : 'mp4');
       const name = type === 'hls' ? 'index.m3u8' : type === 'ts' ? 'live.ts' : type === 'mp4' ? 'video.mp4' : 'video';
       const src = `/s/${tok}/${name}`;

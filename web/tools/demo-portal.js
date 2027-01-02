@@ -27,7 +27,7 @@ const colors = ['#c0504d', '#b08a2e', '#5a9a3a', '#2e9a6a', '#2e8ab0', '#4a5ab0'
 function poster(i, title) {
   const c = colors[i % colors.length];
   const words = title.toUpperCase().split(' ');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#1a1f33"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><circle cx="150" cy="150" r="70" fill="${colors[(i + 5) % colors.length]}" opacity=".85"/>${words.map((w, k) => `<text x="24" y="${330 + k * 40}" font-family="Arial" font-weight="bold" font-size="34" fill="#fff">${w}</text>`).join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="${c}"/><circle cx="150" cy="150" r="70" fill="${colors[(i + 5) % colors.length]}" opacity=".85"/>${words.map((w, k) => `<text x="24" y="${330 + k * 40}" font-family="Arial" font-weight="bold" font-size="34" fill="#fff">${w}</text>`).join('')}</svg>`;
 }
 
 // Test media
@@ -66,7 +66,6 @@ function load(q) {
   if (t === 'itv' && a === 'get_genres') return [{ id: '*', title: 'All' }, ...genres];
   if (t === 'itv' && a === 'get_all_channels') return { total_items: channels.length, data: channels };
   if (t === 'itv' && a === 'get_short_epg') return epg(q.get('ch_id'));
-  if (t === 'itv' && a === 'create_link') return { cmd: q.get('cmd') };
   if ((t === 'vod' || t === 'series') && a === 'get_categories') return t === 'vod' ? vodCats : [];
   if (t === 'vod' && a === 'get_ordered_list') {
     const mid = q.get('movie_id');
@@ -79,19 +78,29 @@ function load(q) {
     const cat = q.get('category');
     const search = (q.get('search') || '').toLowerCase();
     let items = films.map((n, i) => ({ id: String(500 + i), name: n, cmd: `${base}/vod/film.mp4`, category_id: vodCats[i % 3].id, year: String(2012 + i), rating_imdb: (6 + (i % 4) * 0.8).toFixed(1), genres_str: vodCats[i % 3].title, director: 'A. Director', actors: 'Sam Lee, Ana Ruiz', time: String(90 + i * 3), description: `${n} is a demo film used to try out Lodestar Web. Nothing to see but test patterns, but the poster looks nice.`, screenshot_uri: `/posters/${i}.svg` }));
-    const showItems = shows.map((n, i) => ({ id: String(900 + i), name: n, cmd: '', category_id: '13', year: String(2019 + i), rating_imdb: '8.1', genres_str: 'Drama', description: `${n}: a demo show with two seasons.`, screenshot_uri: `/posters/${i + 20}.svg` }));
+    const showItems = shows.map((n, i) => ({ id: String(900 + i), name: n, cmd: '', is_series: '1', category_id: '13', year: String(2019 + i), rating_imdb: '8.1', genres_str: 'Drama', description: `${n}: a demo show with two seasons.`, screenshot_uri: `/posters/${i + 20}.svg` }));
     if (cat === '13') items = showItems;
     else if (cat && cat !== '*') items = items.filter((x) => x.category_id === cat);
     else items = [...items, ...showItems];
     if (search) items = items.filter((x) => x.name.toLowerCase().includes(search));
     return { total_items: items.length, max_page_items: 14, data: items.slice((Number(q.get('p') || 1) - 1) * 14, Number(q.get('p') || 1) * 14) };
   }
+  // DEMO_LINK_SECONDS=20: links stop working after 20 seconds, like many real ones. DEMO_MASTER=1: HLS with a master playlist.
+  if (t === 'itv' && a === 'create_link') {
+    const link = (q.get('cmd') || '').replace('/index.m3u8', process.env.DEMO_MASTER ? '/master.m3u8' : '/index.m3u8');
+    return { cmd: LINK_MS ? `${link}${link.includes('?') ? '&' : '?'}t=${Date.now()}` : link };
+  }
   if (t === 'vod' && a === 'create_link') return { cmd: `ffmpeg ${base}/vod/film.mp4` };
   return [];
 }
 
+const LINK_MS = Number(process.env.DEMO_LINK_SECONDS || 0) * 1000;
 http.createServer((req, res) => {
   const u = new URL(req.url, base);
+  const expires = Number(u.searchParams.get('t')) + LINK_MS;
+  if (LINK_MS && /m3u8$|live\.php$/.test(u.pathname) && !(Date.now() < expires)) { res.writeHead(403); return res.end('link expired'); }
+  const mm = /^\/live\/\d+\/master\.m3u8$/.exec(u.pathname);
+  if (mm) { res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }); return res.end(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nindex.m3u8${u.search}\n`); }
   if (u.pathname.endsWith('portal.php') || u.pathname.endsWith('load.php')) {
     if (!/mac=/.test(req.headers.cookie || '')) { res.writeHead(403); return res.end('no mac'); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -112,6 +121,7 @@ http.createServer((req, res) => {
       '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-pix_fmt', 'yuv420p', '-c:a', 'mp2', '-f', 'mpegts', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] });
     p.stdout.pipe(res);
     req.on('close', () => p.kill('SIGKILL'));
+    if (LINK_MS) setTimeout(() => { p.kill('SIGKILL'); res.destroy(); }, expires - Date.now());
     return;
   }
   let f = null;

@@ -481,7 +481,13 @@ class PlayerActivity : ComponentActivity() {
                     is PlayRequest.Vod -> {
                         // Autoplay moves on to the next episode in place.
                         var current by remember { mutableStateOf(req) }
-                        androidx.compose.runtime.key(current) { VodPlayer(current) { n -> vodReq = n; current = n; com.novabox.tv.data.LastWatched.saveVod(this@PlayerActivity, AppGraph.profiles.activeId, n) } }
+                        androidx.compose.runtime.key(current) { VodPlayer(current) { n ->
+                            // The old one goes first: until the next one's link came, its place near the end counted as the
+                            // next one's. That marked it watched, and Try again opened it at the end (2.16.2).
+                            player.stop(); player.clearMediaItems()
+                            vodReq = n; current = n
+                            com.novabox.tv.data.LastWatched.saveVod(this@PlayerActivity, AppGraph.profiles.activeId, n)
+                        } }
                     }
                 }
             }
@@ -950,7 +956,7 @@ class PlayerActivity : ComponentActivity() {
             while (true) {
                 position = scrub.from ?: player.currentPosition.coerceAtLeast(0)
                 duration = player.duration.takeIf { it > 0 } ?: 0
-                skipTap.durationMs = duration
+                if (duration > 0) skipTap.durationMs = duration
                 playing = if (scrub.from != null) scrub.resume else player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (controls && panel == null && scrub.from == null && System.currentTimeMillis() > hideAt && player.isPlaying) controls = false
                 if (req.next != null && nextLookup == null && duration > 0 && position >= duration - 120_000) lookUpNext()
@@ -982,7 +988,8 @@ class PlayerActivity : ComponentActivity() {
             if (!ended) return@LaunchedEffect
             status = "Looking for the next episode…"
             controls = false
-            val n = lookUpNext()?.await()
+            // Nothing found may only have been a request that failed: asked once more before giving up (2.16.2).
+            val n = lookUpNext()?.await() ?: run { nextLookup = null; lookUpNext()?.await() }
             if (n == null) finish() else { status = null; upNext = n }
         }
         usePlayerError {
@@ -1079,7 +1086,13 @@ class PlayerActivity : ComponentActivity() {
             position = player.currentPosition
             poke()
         }
-        fun toggle() { if (player.isPlaying) player.pause() else player.play(); playing = !playing; poke() }
+        // Loading counts as playing: it can be paused too (2.16.2).
+        fun playPause() {
+            val on = player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+            if (on) player.pause() else player.play()
+            playing = !on
+        }
+        fun toggle() { playPause(); poke() }
         val inIntro = introSpan?.let { position >= it.first - 500 && position < it.last - 1500 } == true
         fun skipIntro() { introSpan?.let { seekVideo(it.last); position = it.last } }
 
@@ -1119,6 +1132,13 @@ class PlayerActivity : ComponentActivity() {
                     // While scrubbing these belong to the timeline: the player is only looking ahead.
                     if (scrub.from != null && e.key in setOf(Key.MediaPlayPause, Key.MediaPlay, Key.MediaFastForward, Key.MediaRewind)) return@onPreviewKeyEvent false
                     if (scrub.from != null && e.key == Key.MediaPause) { scrub.resume = false; return@onPreviewKeyEvent true }
+                    // At the Up next prompt they hold or go on with the video and its countdown, without opening anything over it.
+                    if (upNext != null) when (e.key) {
+                        Key.MediaPlayPause -> { if (!ended) playPause(); return@onPreviewKeyEvent true }
+                        Key.MediaPlay -> { if (!ended) player.play(); return@onPreviewKeyEvent true }
+                        Key.MediaPause -> { player.pause(); return@onPreviewKeyEvent true }
+                        Key.MediaFastForward, Key.MediaRewind, Key.MediaAudioTrack, Key.Captions -> return@onPreviewKeyEvent true
+                    }
                     when (e.key) {
                         Key.MediaPlayPause -> { toggle(); true }
                         Key.MediaPlay -> { player.play(); poke(); true }
@@ -1190,6 +1210,7 @@ class PlayerActivity : ComponentActivity() {
             TrackPanelHost(panel, Modifier.align(Alignment.CenterEnd)) { panel = null; poke() }
             upNext?.let { n ->
                 UpNext(n, Modifier.align(Alignment.BottomEnd), seconds = if (fromCredits && outroAt < 0) 15 else 10,
+                    holding = { fromCredits && !ended && !player.playWhenReady },
                     onPlay = { if (fromCredits) saveProgress(ended = true); onNext(n) },
                     onCancel = { if (fromCredits && !ended) { upNext = null; fromCredits = false; upNextDeclined = true } else finish() })
             }
@@ -1232,14 +1253,17 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** "Up next" with a countdown; OK plays now, Back or Cancel leaves the player. */
+    /** "Up next" with a countdown; OK plays now, Back or Cancel leaves the player. It waits while [holding] (paused) or off the screen. */
     @Composable
-    private fun UpNext(next: PlayRequest.Vod, modifier: Modifier, seconds: Int = 10, onPlay: () -> Unit, onCancel: () -> Unit) {
+    private fun UpNext(next: PlayRequest.Vod, modifier: Modifier, seconds: Int = 10, holding: () -> Boolean = { false }, onPlay: () -> Unit, onCancel: () -> Unit) {
         var left by remember { mutableIntStateOf(seconds) }
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             delay(60); runCatching { first.requestFocus() }
-            while (left > 0) { delay(1000); left-- }
+            while (left > 0) {
+                delay(1000)
+                if (!holding() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) left--
+            }
             onPlay()
         }
         Column(

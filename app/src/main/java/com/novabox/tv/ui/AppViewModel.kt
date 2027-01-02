@@ -207,7 +207,7 @@ class AppViewModel : ViewModel() {
         AppGraph.recent.switchProfile(p.id)
         backStack.clear()
         backStack.add(Route.Connecting)
-        genres = emptyList(); channels = emptyList(); categories.clear(); lists.clear(); epg.clear(); guideAsked.clear(); account = null
+        genres = emptyList(); channels = emptyList(); categories.clear(); lists.clear(); epg.clear(); guideAsked.clear(); guideFailed.clear(); guideError.clear(); nowLoadedAt = 0; account = null
         selectedGenre = null; selectedCategory.clear()
         connectJob?.cancel()
         keepAliveJob?.cancel()
@@ -409,7 +409,9 @@ class AppViewModel : ViewModel() {
         if (nowLoading || System.currentTimeMillis() - nowLoadedAt < 10 * 60_000L) return
         nowLoading = true
         viewModelScope.launch {
-            val bulk = runCatching { client?.epgForAll(3) }.getOrNull().orEmpty()
+            val from = client
+            val bulk = runCatching { from?.epgForAll(3) }.getOrNull().orEmpty()
+            if (client !== from) { nowLoading = false; return@launch }
             val t = System.currentTimeMillis()
             if (bulk.isNotEmpty()) {
                 bulk.forEach { (id, list) -> if (epg[id]?.any { it.start <= t && t < it.end } != true && list.isNotEmpty()) epg[id] = list }
@@ -467,6 +469,7 @@ class AppViewModel : ViewModel() {
                 if (list != null) break
                 why = got.exceptionOrNull()?.let { (it as? com.novabox.tv.data.PortalHttpException)?.let { h -> "HTTP ${h.code}" } ?: it.message ?: it.javaClass.simpleName }
             }
+            if (client !== from) return@launch
             if (list != null) {
                 guideFailed.remove(c.id); guideError.remove(c.id)
                 epg[c.id] = list
@@ -524,8 +527,12 @@ class AppViewModel : ViewModel() {
         if (cached != null && c.id !in guideFailed && (cached.isEmpty() || cached.any { it.start <= now && now < it.end })) return
         epgJob = viewModelScope.launch {
             delay(350) // wait until focus settles while scrolling
-            val got = runCatching { client?.shortEpg(c.id, 6) }.getOrNull()
-            if (got != null) guideFailed.remove(c.id)
+            val from = client
+            val got = runCatching { from?.shortEpg(c.id, 6) }.getOrNull()
+            // Moved on to another channel meanwhile (or another profile): that isn't "no information" (2.16.2).
+            ensureActive()
+            if (client !== from) return@launch
+            if (got != null) guideFailed.remove(c.id) else guideFailed.add(c.id)
             epg[c.id] = got ?: epg[c.id] ?: emptyList()
         }
     }
@@ -540,7 +547,10 @@ class AppViewModel : ViewModel() {
         categoriesFresh += kind
         if (!categories.containsKey(kind)) categories[kind] = emptyList()
         viewModelScope.launch {
-            val cats = runCatching { client?.vodCategories(kind) }.getOrNull() ?: emptyList()
+            val from = client
+            val cats = runCatching { from?.vodCategories(kind) }.getOrNull() ?: emptyList()
+            // Another profile was chosen meanwhile: these aren't its categories (2.16.2).
+            if (client !== from) return@launch
             if (cats.isEmpty() && categories[kind].orEmpty().isNotEmpty()) { categoriesFresh -= kind; return@launch }
             if (cats != categories[kind]) categories[kind] = cats
             selectDefaultCategory(kind)

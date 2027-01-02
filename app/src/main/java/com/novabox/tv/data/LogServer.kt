@@ -11,12 +11,15 @@ import kotlin.concurrent.thread
  */
 class LogServer(private val text: () -> String) {
     private var socket: ServerSocket? = null
+    private var stopped = false
 
     /** Starts on [address] (the TV's own, on the home network) and returns the port, or null if it can't. */
     fun start(address: String, preferred: Int = 8765): Int? {
         val at = runCatching { InetAddress.getByName(address) }.getOrNull() ?: return null
         val s = runCatching { ServerSocket(preferred, 4, at) }.recoverCatching { ServerSocket(0, 4, at) }.getOrNull() ?: return null
-        socket = s
+        // The screen can close while this was still getting ready: then there is nothing to serve any more.
+        val late = synchronized(this) { if (!stopped) socket = s; stopped }
+        if (late) { runCatching { s.close() }; return null }
         thread(isDaemon = true, name = "log-server") {
             while (!s.isClosed) {
                 val c = try { s.accept() } catch (_: Exception) { break }
@@ -27,7 +30,8 @@ class LogServer(private val text: () -> String) {
         return s.localPort
     }
 
-    fun stop() { runCatching { socket?.close() }; socket = null }
+    /** For good: a screen opened again makes a new one. */
+    fun stop() { synchronized(this) { stopped = true; runCatching { socket?.close() }; socket = null } }
 
     private fun answer(c: Socket) {
         c.soTimeout = 3000

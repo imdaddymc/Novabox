@@ -12,6 +12,7 @@ import java.util.concurrent.Executors
 enum class LogKind(val label: String) {
     PLAY("Opening"), READY("Started playing"), STALL("Stopped to buffer"), RESUME("Playing again"), CAUSE("Likely cause"), ERROR("Problem"),
     WIFI("Network"), PAUSE("Paused"), SAMPLE("Reading"), END("Finished"), CHECK("Network check"),
+    SKIP("Skip buttons"),
 }
 
 data class LogEntry(val at: Long, val kind: LogKind, val text: String)

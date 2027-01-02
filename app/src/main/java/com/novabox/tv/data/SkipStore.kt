@@ -35,6 +35,23 @@ object SkipStore {
         file(show).takeIf { it.isFile }?.let { f -> f.setLastModified(System.currentTimeMillis()); SkipPrints.decode(f.readBytes()) }
     }.getOrNull()
 
+    /**
+     * [load], once everything heard so far has been learned. An episode that follows straight on from
+     * another must wait for it: read too early, the intro just learned was missed for a whole episode.
+     */
+    fun loadLearned(show: String): SkipPrints.Show? = worker.submit(java.util.concurrent.Callable { load(show) }).get()
+
+    private fun taughtPrefs() = AppGraph.appContext.getSharedPreferences("creditsAt", android.content.Context.MODE_PRIVATE)
+    /** Where the viewer went on to the next episode of this show before (see [CreditsGuess]). */
+    fun taught(show: String): List<Long> = runCatching { taughtPrefs().getString(show, "").orEmpty().split(',').mapNotNull { it.toLongOrNull() } }.getOrDefault(emptyList())
+    fun teach(show: String, durationMs: Long, leftMs: Long) {
+        val before = taught(show)
+        val after = CreditsGuess.teach(durationMs, before, leftMs)
+        if (after == before) return
+        android.util.Log.i("NovaSkip", "$show: went on with ${leftMs / 1000} s left")
+        taughtPrefs().edit().putString(show, after.joinToString(",")).apply()
+    }
+
     /** Adds what was heard of one episode, in the background. */
     fun learnLater(show: String, heard: SkipPrints.Heard) {
         android.util.Log.i("NovaSkip", "$show ${heard.episode}: heard intro=${heard.intro != null} credits=${heard.outro != null}")
@@ -43,6 +60,12 @@ object SkipStore {
             runCatching {
                 val before = load(show) ?: SkipPrints.Show()
                 val after = SkipPrints.learn(before, heard)
+                fun part(known: IntArray?, found: Boolean, samples: Int) = when {
+                    found -> "recognised"
+                    known != null -> "known (${known.size * SkipPrints.FRAME_MS / 1000} s), not recognised in this one"
+                    else -> "not known yet ($samples kept to compare)"
+                }
+                PlaybackLog.add(LogKind.SKIP, "Intro ${part(after.intro, heard.introFound, after.introSamples.size)}; credits ${part(after.outro, heard.outroFound, after.outroSamples.size)}")
                 android.util.Log.i("NovaSkip", "$show ${heard.episode}: intro ${after.intro?.size ?: "-"} codes (${after.introSamples.size} kept), credits ${after.outro?.size ?: "-"} codes (${after.outroSamples.size} kept)")
                 val f = file(show)
                 val tmp = File(f.path + ".tmp")
@@ -61,5 +84,5 @@ object SkipStore {
     /** Space used, in bytes. */
     fun totalBytes(): Long = runCatching { dir().listFiles()?.sumOf { it.length() } ?: 0L }.getOrDefault(0L)
 
-    fun clear() { runCatching { dir().listFiles()?.forEach { it.delete() } } }
+    fun clear() { runCatching { dir().listFiles()?.forEach { it.delete() }; taughtPrefs().edit().clear().apply() } }
 }

@@ -117,6 +117,7 @@ import com.novabox.tv.data.EpgEntry
 import com.novabox.tv.data.PlayRequest
 import com.novabox.tv.data.PlaybackHolder
 import com.novabox.tv.data.SettingsStore
+import com.novabox.tv.data.CreditsGuess
 import com.novabox.tv.data.SkipPrints
 import com.novabox.tv.data.SkipStore
 import com.novabox.tv.data.WatchEntry
@@ -797,7 +798,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(show) {
-            if (show != null) prints = withContext(Dispatchers.IO) { SkipStore.load(show) }
+            if (show != null) prints = withContext(Dispatchers.IO) { runCatching { SkipStore.loadLearned(show) }.getOrNull() }
         }
         LaunchedEffect(prints) {
             val p = prints ?: return@LaunchedEffect
@@ -830,6 +831,16 @@ class PlayerActivity : ComponentActivity() {
             val n = lookUpNext()?.await() ?: return@LaunchedEffect
             if (!ended && upNext == null) { fromCredits = true; upNext = n }
         }
+        // Credits not recognised (each episode ends on another song, say): a Next episode pill near the end,
+        // or where the viewer went on before. Only once there is a next episode, and only until it's turned down.
+        val pillLeft = remember(show, duration) { if (show == null) 0L else CreditsGuess.left(duration, SkipStore.taught(show)) }
+        val nearEnd = pillLeft > 0 && position >= duration - pillLeft && position < duration
+        var hasNext by remember { mutableStateOf(false) }
+        var upNextDeclined by remember { mutableStateOf(false) }
+        LaunchedEffect(nearEnd) { if (nearEnd && !hasNext) hasNext = lookUpNext()?.await() != null }
+        val offerNext = nearEnd && hasNext && outroAt < 0 && !ended && !upNextDeclined
+        // The Up next prompt has the remote while it's up: nothing else may be open, or take the focus back later.
+        LaunchedEffect(upNext) { if (upNext != null) { controls = false; panel = null } }
 
         // Best version: better copies of this film the portal also carries ("… - 4K"), tried first.
         var copies by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -926,7 +937,7 @@ class PlayerActivity : ComponentActivity() {
             player.addListener(l)
             onDispose { player.removeListener(l) }
         }
-        LaunchedEffect(controls) { if (!controls) runCatching { rootFocus.requestFocus() } }
+        LaunchedEffect(controls, upNext == null) { if (!controls && upNext == null) runCatching { rootFocus.requestFocus() } }
         LaunchedEffect(ended) {
             if (!ended) return@LaunchedEffect
             status = "Looking for the next episode…"
@@ -1037,11 +1048,18 @@ class PlayerActivity : ComponentActivity() {
         fun nextNow() {
             if (findingNext) return
             findingNext = true
+            val left = duration - position
+            val credits = offerNext || outroAt in 0..position
             scope.launch {
                 poke()
                 status = "Looking for the next episode…"
                 val n = lookUpNext()?.await()
-                if (n != null) { saveProgress(); onNext(n); return@launch }
+                if (n != null) {
+                    // From the credits on, the episode counts as watched.
+                    saveProgress(ended = credits)
+                    if (show != null && outroAt < 0) SkipStore.teach(show, duration, left)
+                    onNext(n); return@launch
+                }
                 nextLookup = null
                 status = "There is no next episode yet"
                 delay(3000)
@@ -1076,9 +1094,9 @@ class PlayerActivity : ComponentActivity() {
                 .onKeyEvent { e ->
                     // The controls open when OK is let go, so the same press can't also press a button.
                     if (e.type == KeyEventType.KeyUp && okDown && e.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
-                        okDown = false; if (inIntro) skipIntro() else poke(); return@onKeyEvent true
+                        okDown = false; if (inIntro) skipIntro() else if (offerNext) nextNow() else poke(); return@onKeyEvent true
                     }
-                    if (e.type != KeyEventType.KeyDown || controls || panel != null || failed != null || refused != null || reminderShowing()) return@onKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || controls || panel != null || upNext != null || failed != null || refused != null || reminderShowing()) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { poke(scrub = -1); true }
                         Key.DirectionRight -> { poke(scrub = 1); true }
@@ -1125,12 +1143,14 @@ class PlayerActivity : ComponentActivity() {
                 ProviderRefused(req.title, why, Modifier.align(Alignment.Center), film = true, onExit = { finish() }) { tryAgain() }
             }
             AnimatedVisibility(inIntro && !controls && upNext == null && panel == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) {
-                SkipIntroPill()
+                OkPill("Skip intro")
             }
+            AnimatedVisibility(offerNext && !inIntro && !controls && upNext == null && panel == null && status == null && failed == null && refused == null,
+                enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomEnd)) { OkPill("Next episode") }
             TrackPanelHost(panel, Modifier.align(Alignment.CenterEnd)) { panel = null; poke() }
             upNext?.let { n ->
                 UpNext(n, Modifier.align(Alignment.BottomEnd), onPlay = { onNext(n) },
-                    onCancel = { if (fromCredits && !ended) { upNext = null; fromCredits = false } else finish() })
+                    onCancel = { if (fromCredits && !ended) { upNext = null; fromCredits = false; upNextDeclined = true } else finish() })
             }
             Reminders { runCatching { rootFocus.requestFocus() } }
         }
@@ -1157,9 +1177,9 @@ class PlayerActivity : ComponentActivity() {
         )
     }
 
-    /** Shown during a show's intro while the controls are hidden: OK jumps to the end of it. */
+    /** Skip intro, or Next episode at the end: shown while the controls are hidden, when OK does just that. */
     @Composable
-    private fun SkipIntroPill() {
+    private fun OkPill(label: String) {
         Row(
             Modifier.padding(48.dp).background(Palette.focus, Palette.buttonShape)
                 .padding(horizontal = 22.dp, vertical = 12.dp),
@@ -1167,7 +1187,7 @@ class PlayerActivity : ComponentActivity() {
         ) {
             Icon(Icons.Filled.SkipNext, null, Modifier.size(24.dp), tint = Palette.onFocus)
             Spacer(Modifier.width(8.dp))
-            Text("Skip intro", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.onFocus)
+            Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.onFocus)
         }
     }
 

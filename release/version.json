@@ -1,7 +1,7 @@
 {
-  "versionCode": 73,
-  "versionName": "2.13.2",
-  "notes": "Lodestar 2.13.2: the network check's live stream test now measures the channel's video, so channels that play well no longer show a false 0.0 Mbps warning. Long results are no longer cut off.",
+  "versionCode": 74,
+  "versionName": "2.13.3",
+  "notes": "Lodestar 2.13.3: films and episodes now keep more video ready and stay topped up, so short drops in the connection are less likely to stop them.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

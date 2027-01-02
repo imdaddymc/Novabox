@@ -99,7 +99,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -417,7 +416,6 @@ class PlayerActivity : ComponentActivity() {
         val dataSource = OkHttpDataSource.Factory(http)
             .setUserAgent(headers["User-Agent"])
             .setDefaultRequestProperties(headers - "User-Agent")
-        val buffer = AppGraph.settings.bufferSeconds * 1000
         // The decoded sound also goes past the intro/credits listener (see SkipTap).
         val renderers = (object : DefaultRenderersFactory(applicationContext) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -438,11 +436,7 @@ class PlayerActivity : ComponentActivity() {
         // The application context: a live player can outlive this screen (see LiveHandoff).
         player = adopted ?: ExoPlayer.Builder(applicationContext, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(maxOf(15_000, buffer * 4), 50_000, buffer.coerceAtLeast(1000), buffer.coerceAtLeast(1500))
-                    .build()
-            )
+            .setLoadControl(AppGraph.settings.bufferSeconds.let { if (req is PlayRequest.Vod) Buffering.film(it) else Buffering.live(it) })
             .build()
         player.playWhenReady = true
         val settings = AppGraph.settings

@@ -52,6 +52,16 @@ class SeriesScrollTest {
         }
     }
 
+    /**
+     * What the app's own Compose does for real: every change to state is announced from the main thread. In a long
+     * test run that stops after the first classes, and a change made by a screen that is opening leaves it "busy".
+     */
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val announcer = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver {
+        if (!main.hasMessages(1)) main.sendMessage(android.os.Message.obtain(main) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }.apply { what = 1 })
+    }
+    @org.junit.After fun stopAnnouncing() = announcer.dispose()
+
     /** Nothing else tells Compose about a change made outside a frame in a long test run. */
     private fun told() = rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
     private fun press(k: Key) { told(); rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }

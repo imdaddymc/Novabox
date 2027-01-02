@@ -91,9 +91,9 @@ fun PlaybackLogScreen() {
 @Composable
 private fun LogRow(e: LogEntry) {
     val colour = when (e.kind) {
-        LogKind.STALL, LogKind.CAUSE, LogKind.WIFI -> Palette.live
+        LogKind.STALL, LogKind.CAUSE, LogKind.WIFI -> Palette.warn
         LogKind.ERROR -> Palette.danger
-        LogKind.READY, LogKind.RESUME, LogKind.END -> Palette.accent
+        LogKind.READY, LogKind.RESUME, LogKind.END -> Palette.good
         else -> Palette.accent
     }
     // Rows take focus so the remote can scroll through them; OK does nothing.

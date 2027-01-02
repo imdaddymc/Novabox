@@ -85,9 +85,12 @@ class SchemesTest {
             list(k, "1").let { l -> l.hasMore = false; l.items.addAll(titles.indices.map { item(it, k) }) }
         }
         backStack.add(Route.Home)
+        told()
     }
 
-    private fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; rule.mainClock.advanceTimeBy(600) }
+    /** Compose's own watcher for state written outside a frame stays tied to the first test's main thread in a test run. */
+    private fun told() = rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+    private fun press(k: Key) { told(); rule.onRoot().performKeyInput { pressKey(k) }; told(); rule.mainClock.advanceTimeBy(600) }
     private fun focusOn(text: String) = rule.onAllNodes(isFocused() and (hasText(text, substring = true) or hasAnyDescendant(hasText(text, substring = true))), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test fun textIsReadableInEveryScheme() {
@@ -99,6 +102,10 @@ class SchemesTest {
                 // The highlight has to stand out from everything it can sit on or beside.
                 assertTrue("${s.id} focus on $on: ${contrast(s.focus, on)}", contrast(s.focus, on) >= 2.9f)
             }
+            // What's chosen, and a main button, can be told from an ordinary button; a warning from a tick.
+            assertTrue("${s.id} selected is not raised", s.selected != s.raised)
+            assertEquals("${s.id} good, warn and danger differ", 3, setOf(s.good, s.warn, s.danger).size)
+            for (c in listOf(s.good, s.warn, s.danger)) assertTrue("${s.id} $c on a panel", contrast(c, s.panel) >= 4.5f)
             assertTrue("${s.id} focused text", contrast(s.onFocus, s.focus) >= 5f)
             assertTrue("${s.id} focused second line ${contrast(s.onFocusMuted, s.focus)}", contrast(s.onFocusMuted, s.focus) >= 4f)
             assertTrue("${s.id} live badge ${contrast(s.onLive, s.live)}", contrast(s.onLive, s.live) >= 4.4f)
@@ -108,6 +115,7 @@ class SchemesTest {
     @Test fun pickingColoursWithTheRemote() {
         var seen: Scheme? = null
         val vm = AppViewModel().apply { settingsSection = SettingsSection.COLOURS }
+        told()
         rule.setContent { NovaTheme { seen = Palette.scheme; ScreenBackground { SettingsScreen(vm) } } }
         assertEquals("Starts on navy and gold", Schemes.NAVY, seen)
         press(Key.DirectionDown); press(Key.DirectionRight)
@@ -142,6 +150,24 @@ class SchemesTest {
         assertTrue("The strip stays on screen", logo.width > 60)
         press(Key.DirectionLeft); press(Key.DirectionLeft); press(Key.DirectionLeft)
         assertTrue(focusOn("Movies"))
+    }
+
+    @Test fun filmButtonsStayOnScreenWithLargeText() {
+        val long = item(0, VodKind.MOVIE).let { it.copy(description = it.description.repeat(4)) }
+        val vm = vm()
+        rule.setContent { NovaTheme {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.5f)) {
+                ScreenBackground { DetailsScreen(vm, long, {}) }
+            }
+        } }
+        rule.waitUntil(5000) { rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(1500); press(Key.DirectionRight); press(Key.DirectionLeft)
+        if (on) shot("large-text-film")
+        val button = rule.onAllNodes(isFocused()).fetchSemanticsNodes().first()
+        val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals("The whole button is on screen", button.size.height.toFloat(), button.boundsInRoot.height, 2f)
+        assertTrue(button.boundsInRoot.bottom <= screen.bottom)
     }
 
     // ---- Screenshots, by hand.
@@ -195,6 +221,7 @@ class SchemesTest {
     @Test fun shotSettings() {
         if (!on) return
         val vm = vm().apply { tab = HomeTab.SETTINGS; settingsSection = SettingsSection.COLOURS }
+        told()
         rule.setContent { NovaTheme { ScreenBackground { HomeScreen(vm, {}, {}) } } }
         rule.waitForIdle(); press(Key.DirectionRight); press(Key.DirectionRight); press(Key.DirectionDown); each("settings")
     }

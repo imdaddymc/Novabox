@@ -1320,10 +1320,10 @@ class PlayerActivity : ComponentActivity() {
     /** One line of the Audio or Subtitles panel. */
     @Composable
     private fun PanelRow(label: String, selected: Boolean, focus: FocusRequester?, onClick: () -> Unit) {
-        FocusSurface(onClick, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier), selected = selected, focusedScale = 1.02f) { _ ->
+        FocusSurface(onClick, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier), selected = selected, focusedScale = 1.02f) { f ->
             Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (selected) Text("✓", color = Palette.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (selected) Text("✓", color = if (f) Palette.onFocus else Palette.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1899,13 +1899,13 @@ class PlayerActivity : ComponentActivity() {
                         FocusSurface(
                             onClick = { onPick(list, i) }, onFocus = { at = i }, selected = c.id == playing?.id, focusedScale = 1.02f,
                             modifier = Modifier.fillMaxWidth().spotItem(spot, i == at),
-                        ) { _ ->
+                        ) { f ->
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${c.number}", Modifier.width(44.dp), fontSize = 13.sp)
                                 Logo(c.logo, c.name, 34.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                                if (c.id in favIds) FavMark(true, 18.dp)
+                                if (c.id in favIds) FavMark(true, 18.dp, tint = if (f) null else Palette.heart)
                             }
                         }
                     }

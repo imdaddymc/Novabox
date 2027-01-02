@@ -52,7 +52,9 @@ class SeriesScrollTest {
         }
     }
 
-    private fun press(k: Key) { rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
+    /** Nothing else tells Compose about a change made outside a frame in a long test run. */
+    private fun told() = rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+    private fun press(k: Key) { told(); rule.onNode(isFocused()).performKeyInput { pressKey(k) }; rule.waitForIdle() }
     private fun focused(text: String) {
         val ok = runCatching { rule.waitUntil(3000) { runCatching { rule.onNode(isFocused() and androidx.compose.ui.test.hasText(text)).assertIsFocused() }.isSuccess } }.isSuccess
         if (!ok) {
@@ -86,7 +88,7 @@ class SeriesScrollTest {
         // A show's page and back: the same show, then Back → the same category.
         press(Key.DirectionCenter)
         rule.waitUntil(3000) { vm.route is Route.Details }
-        rule.runOnIdle { vm.pop() }
+        rule.runOnUiThread { vm.pop() }; told()
         rule.waitForIdle()
         focused("C25 Show 26")
         press(Key.Back); focused("Shows 25"); assertEquals("25", vm.selectedCategory[kind])

@@ -329,7 +329,7 @@ private fun GuideSearchResults(
                                 fontSize = 13.sp, color = if (f) Palette.onFocusMuted else Palette.muted, maxLines = 1,
                             )
                             if (live) Box(Modifier.padding(top = 5.dp).fillMaxWidth(0.7f).height(4.dp).background(Palette.track, RoundedCornerShape(2.dp))) {
-                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
+                                Box(Modifier.fillMaxWidth(e.progress(now).coerceIn(0.03f, 1f)).height(4.dp).background(if (f) Palette.onFocus else Palette.accent, RoundedCornerShape(2.dp)))
                             }
                         }
                         Text(if (live) "LIVE" else "SOON", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (live) Palette.onLive else Palette.text,

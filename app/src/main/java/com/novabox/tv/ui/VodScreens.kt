@@ -939,13 +939,24 @@ fun DetailsScreen(vm: AppViewModel, item: VodItem, onPlay: (PlayRequest) -> Unit
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
         val series = item.kind == VodKind.SERIES
         val pageScope = rememberCoroutineScope()
+        val toTop = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
         // The title and buttons on top, then the seasons and episodes across the whole page (2.15). It scrolls only
         // as far as it has to, and back on the buttons the title is always in view.
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rowEdgeMargin()) {
         LazyColumn(Modifier.fillMaxSize(), state = pageList, contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                 Row(
-                    Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) pageScope.launch { androidx.compose.runtime.withFrameNanos { }; pageList.animateScrollToItem(0) } },
+                    Modifier.fillMaxWidth().onFocusChanged {
+                        // Stopped when the focus moves straight on (back from the player to an episode), or it would scroll that out of view.
+                        toTop[0]?.cancel()
+                        if (it.hasFocus) toTop[0] = pageScope.launch {
+                            androidx.compose.runtime.withFrameNanos { }
+                            // With very large text the top may not fit together with its buttons: then the buttons win.
+                            val info = pageList.layoutInfo
+                            val top = info.visibleItemsInfo.firstOrNull { i -> i.index == 0 }
+                            if (top == null || top.size <= info.viewportEndOffset) pageList.animateScrollToItem(0)
+                        }
+                    },
                     horizontalArrangement = Arrangement.spacedBy(if (series) 28.dp else 40.dp),
                 ) {
                 Box(Modifier.width(if (series) 150.dp else 270.dp).clip(Palette.posterShape).background(Palette.raised).aspectPoster(), contentAlignment = Alignment.Center) {
@@ -1221,7 +1232,7 @@ private fun EpisodeNumber(ep: Int, w: WatchEntry?, length: String?, focused: Boo
         Text("$ep", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         length?.let { Text(it, fontSize = 12.sp, color = if (focused) Palette.onFocusMuted else Palette.muted, maxLines = 1) }
         Spacer(Modifier.height(10.dp))
-        EpisodeBar(w)
+        EpisodeBar(w, focused)
     }
 }
 
@@ -1247,7 +1258,7 @@ private fun EpisodePicture(ep: Int, pictures: List<String>, show: String, w: Wat
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Palette.live).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-        EpisodeBar(w)
+        EpisodeBar(w, focused)
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("EP $ep", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             length?.let { Text(it, fontSize = 12.sp, color = if (focused) Palette.onFocusMuted else Palette.muted, maxLines = 1) }
@@ -1274,10 +1285,12 @@ private fun rowEdgeMargin(): androidx.compose.foundation.gestures.BringIntoViewS
 
 /** How far into the episode you got. */
 @Composable
-private fun EpisodeBar(w: WatchEntry?) {
+private fun EpisodeBar(w: WatchEntry?, focused: Boolean) {
+    // On the highlighted card the accent can be the card's own colour.
+    val colour = if (focused) Palette.onFocus else Palette.accent
     Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(Palette.accent))
-        else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.accent.copy(alpha = 0.45f)))
+        if (w?.inProgress == true) Box(Modifier.fillMaxWidth(w.fraction.coerceIn(0.03f, 1f)).height(4.dp).background(colour))
+        else if (w?.watched == true) Box(Modifier.fillMaxWidth().height(4.dp).background(colour.copy(alpha = 0.45f)))
     }
 }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 76,
-  "versionName": "2.15.0",
-  "notes": "Lodestar 2.15.0: a fresh, flat look with no gradients and a new star logo. Pick from four colour schemes in Settings, Colours. Film details now show above the posters, the menu shrinks to icons, the TV guide shows channel names, and series pages use the whole screen.",
+  "versionCode": 77,
+  "versionName": "2.16.0",
+  "notes": "Lodestar 2.16.0: quicker and smoother. The app opens as soon as your channels are ready, films and episodes get ready before you press play, and series pages load their seasons together. Posters and the TV guide are remembered between launches, and screens and highlights move smoothly.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }

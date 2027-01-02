@@ -1,7 +1,7 @@
 {
-  "versionCode": 77,
-  "versionName": "2.16.0",
-  "notes": "Lodestar 2.16.0: quicker and smoother. The app opens as soon as your channels are ready, films and episodes get ready before you press play, and series pages load their seasons together. Posters and the TV guide are remembered between launches, and screens and highlights move smoothly.",
+  "versionCode": 78,
+  "versionName": "2.16.1",
+  "notes": "Lodestar 2.16.1: the next episode is offered when the credits come up on screen, even when every episode ends on different music, and a Next episode button shows near the end when they can't be told. Skip intro is ready for the very next episode. Left and right now move between Play now and Cancel.",
   "apk": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.apk",
   "dm": "https://raw.githubusercontent.com/imdaddymc/Novabox/main/release/NovaBox.dm"
 }
